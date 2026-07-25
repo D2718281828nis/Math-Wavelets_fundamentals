@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Вейвлет-анализ: обработка изображений и временных рядов</title>
+<style>
+:root {
+  --kimi-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --kimi-font-mono: "SF Mono", Monaco, "Cascadia Code", "Roboto Mono", Consolas, "Courier New", monospace;
+  --kimi-color-text-primary: #1a1a1a;
+  --kimi-color-text-secondary: #4a4a4a;
+  --kimi-color-text-tertiary: #7a7a7a;
+  --kimi-color-text-quaternary: #a0a0a0;
+  --kimi-color-surface: #ffffff;
+  --kimi-color-surface-muted: #f5f5f5;
+  --kimi-color-surface-raised: #fafafa;
+  --kimi-color-surface-strong: #eeeeee;
+  --kimi-color-border: #e0e0e0;
+  --kimi-color-accent: #2563eb;
+  --kimi-color-danger: #dc2626;
+  --kimi-color-positive: #16a34a;
+  --kimi-color-warning: #ca8a04;
+  --kimi-chart-1: #2563eb;
+  --kimi-chart-2: #dc2626;
+  --kimi-chart-3: #16a34a;
+  --kimi-chart-4: #9333ea;
+  --kimi-chart-5: #6b7280;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --kimi-color-text-primary: #f0f0f0;
+    --kimi-color-text-secondary: #c0c0c0;
+    --kimi-color-text-tertiary: #909090;
+    --kimi-color-text-quaternary: #606060;
+    --kimi-color-surface: #0a0a0a;
+    --kimi-color-surface-muted: #1a1a1a;
+    --kimi-color-surface-raised: #141414;
+    --kimi-color-surface-strong: #222222;
+    --kimi-color-border: #2a2a2a;
+    --kimi-color-accent: #3b82f6;
+    --kimi-color-danger: #ef4444;
+    --kimi-color-positive: #22c55e;
+    --kimi-color-warning: #eab308;
+    --kimi-chart-1: #3b82f6;
+    --kimi-chart-2: #ef4444;
+    --kimi-chart-3: #22c55e;
+    --kimi-chart-4: #a855f7;
+    --kimi-chart-5: #9ca3af;
+  }
+}
+body {
+  font-family: var(--kimi-font-sans);
+  color: var(--kimi-color-text-primary);
+  background: var(--kimi-color-surface);
+  margin: 0;
+  padding: 16px;
+}
+.wlp { max-width: 860px; margin: 0 auto; }
+.wlp button, .wlp input, .wlp select { font: inherit; }
+.wlp svg text { font-family: var(--kimi-font-sans); }
+.wlp-slide { display: none; animation: wlpIn .25s ease-out; }
+.wlp-slide.on { display: block; }
+@keyframes wlpIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+.wlp-hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--kimi-color-border); flex-wrap: wrap; gap: 8px; }
+.wlp-hd .t { font-size: 18px; font-weight: 500; }
+.wlp-hd .s { font-size: 13px; color: var(--kimi-color-text-secondary); margin-top: 2px; }
+.wlp-hd .nav { display: flex; gap: 6px; align-items: center; }
+.wlp-hd .nav button { background: var(--kimi-color-surface-raised); border: 1px solid var(--kimi-color-border); border-radius: 8px; padding: 5px 12px; cursor: pointer; font-size: 13px; color: var(--kimi-color-text-primary); }
+.wlp-hd .nav button:hover { background: var(--kimi-color-surface-strong); }
+.wlp-hd .nav button:disabled { opacity: .35; cursor: not-allowed; }
+.wlp-dots { display: flex; gap: 5px; }
+.wlp-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--kimi-color-text-quaternary); cursor: pointer; display: inline-block; }
+.wlp-dots i.on { background: var(--kimi-color-text-primary); }
+.wlp-bar { height: 3px; background: var(--kimi-color-surface-muted); border-radius: 2px; margin-bottom: 12px; overflow: hidden; }
+.wlp-bar b { height: 100%; background: var(--kimi-color-text-primary); border-radius: 2px; display: block; transition: width .2s ease-out; }
+.wlp-card { background: var(--kimi-color-surface-raised); border: 1px solid var(--kimi-color-border); border-radius: 10px; padding: 14px; margin-bottom: 10px; }
+.wlp-card h3 { font-size: 15px; font-weight: 500; margin: 0 0 8px 0; }
+.wlp-card p, .wlp-card li { font-size: 14px; line-height: 1.5; color: var(--kimi-color-text-secondary); margin: 0 0 6px 0; }
+.wlp-card ul { padding-left: 16px; margin: 0; }
+.wlp-card li { margin-bottom: 3px; }
+.wlp-f { background: var(--kimi-color-surface-muted); border-radius: 8px; padding: 10px 14px; margin: 8px 0; font-size: 14px; line-height: 1.5; color: var(--kimi-color-text-primary); overflow-x: auto; white-space: nowrap; }
+.wlp-f i { font-style: italic; }
+.wlp-f .fr { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 3px; }
+.wlp-f .fr .tp { border-bottom: 1px solid var(--kimi-color-text-primary); padding: 0 3px; }
+.wlp-f .fr .bt { padding: 0 3px; }
+.wlp-f .sm { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 3px; font-size: .9em; }
+.wlp-f .sm .up { font-size: .75em; }
+.wlp-f .sm .dn { font-size: .75em; }
+.wlp-f .sm .md { font-size: 1.2em; }
+.wlp-f .in { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 3px; }
+.wlp-f .in .up { font-size: .75em; }
+.wlp-f .in .dn { font-size: .75em; }
+.wlp-f .in .md { font-size: 1.3em; font-style: italic; }
+.wlp-f .sp { font-size: .75em; vertical-align: super; }
+.wlp-f .sb { font-size: .75em; vertical-align: sub; }
+.wlp-f .br { color: var(--kimi-color-text-tertiary); }
+.wlp-tb { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+.wlp-tb th, .wlp-tb td { border: 1px solid var(--kimi-color-border); padding: 6px 8px; text-align: left; }
+.wlp-tb th { background: var(--kimi-color-surface-muted); font-weight: 500; }
+.wlp-tb td { color: var(--kimi-color-text-secondary); }
+.wlp-pills { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.wlp-pill { background: rgba(37,99,235,0.1); color: var(--kimi-color-accent); border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 500; }
+.wlp-pill.r { background: rgba(220,38,38,0.12); color: var(--kimi-color-danger); }
+.wlp-pill.g { background: rgba(22,163,74,0.12); color: var(--kimi-color-positive); }
+.wlp-pill.y { background: rgba(202,138,4,0.12); color: var(--kimi-color-warning); }
+.wlp-pill.gr { background: var(--kimi-color-surface-muted); color: var(--kimi-color-text-secondary); }
+.wlp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 640px) { .wlp-cols { grid-template-columns: 1fr; } }
+.wlp-code { background: var(--kimi-color-surface-strong); border-radius: 8px; padding: 10px 12px; font-family: var(--kimi-font-mono); font-size: 12px; line-height: 1.45; color: var(--kimi-color-text-primary); overflow-x: auto; white-space: pre; margin: 8px 0; }
+.wlp-code .k { color: var(--kimi-color-accent); }
+.wlp-code .f { color: var(--kimi-chart-3); }
+.wlp-code .s { color: var(--kimi-chart-2); }
+.wlp-code .c { color: var(--kimi-color-text-quaternary); }
+</style>
+<base target="_blank">
+</head>
+<body>
+<div class="wlp" id="wlp">
+<div class="wlp-bar"><b id="wlpBar" style="width:8%"></b></div>
+<div class="wlp-hd">
+  <div>
+    <div class="t" id="wlpT">Вейвлет-анализ: обработка изображений и временных рядов</div>
+    <div class="s" id="wlpS">Слайд 1 из 12 — Введение</div>
+  </div>
+  <div class="nav">
+    <button id="wlpPrev" onclick="wlpG(-1)">← Назад</button>
+    <div class="wlp-dots" id="wlpDots"></div>
+    <button id="wlpNext" onclick="wlpG(1)">Вперёд →</button>
+  </div>
+</div>
+
+<!-- 1 -->
+<div class="wlp-slide on" data-t="Вейвлет-анализ: обработка изображений и временных рядов" data-s="Слайд 1 из 12 — Введение">
+  <div class="wlp-card" style="text-align:center; padding: 32px 16px;">
+    <div style="font-size: 26px; font-weight: 500; margin-bottom: 10px;">Вейвлет-анализ</div>
+    <div style="font-size: 16px; color: var(--kimi-color-text-secondary); margin-bottom: 18px;">Обработка изображений и временных рядов</div>
+    <div class="wlp-pills" style="justify-content:center;">
+      <span class="wlp-pill">CWT</span><span class="wlp-pill">DWT</span><span class="wlp-pill">Денойзинг</span><span class="wlp-pill">Прогноз</span>
+    </div>
+    <div style="margin-top: 18px; font-size: 13px; color: var(--kimi-color-text-tertiary);">Практическая лекция к семинарам 1-1 и 1-2<br>Расход ЛС: сезонность, вспышки, запасы</div>
+  </div>
+  <div class="wlp-cols">
+    <div class="wlp-card">
+      <h3>Что изучим</h3>
+      <ul>
+        <li>Непрерывное вейвлет-преобразование (CWT)</li>
+        <li>Дискретное вейвлет-преобразование (DWT)</li>
+        <li>Разделение тренд / сезон / шум</li>
+        <li>Денойзинг мягким порогом</li>
+        <li>Прогноз на 4 недели вперёд</li>
+      </ul>
+    </div>
+    <div class="wlp-card">
+      <h3>Практическая задача</h3>
+      <ul>
+        <li>104 недели × 3 группы ЛС × 4 отделения</li>
+        <li>Срок поставки: 1 неделя</li>
+        <li>Допустимый риск дефицита: 5 %</li>
+        <li>Цель: отделить вспышку от сезона</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="wlp-slide" data-t="Проблема: почему «размазывает» скользящее среднее?" data-s="Слайд 2 из 12 — Семинар 1-1">
+  <div class="wlp-card">
+    <h3>Скользящее среднее (SMA) с окном <i>w</i></h3>
+    <div class="wlp-f">
+      <i>x̂</i><span class="sb">t</span> = <span class="fr"><span class="tp">1</span><span class="bt"><i>w</i></span></span>
+      <span class="sm"><span class="up"><i>w</i>−1</span><span class="md">Σ</span><span class="dn"><i>i</i>=0</span></span>
+      <i>x</i><span class="sb">t−i</span>
+    </div>
+    <p>Что происходит с вспышкой спроса на 1–2 недели при <i>w</i> = 4?</p>
+    <div class="wlp-cols">
+      <div>
+        <div class="wlp-pills"><span class="wlp-pill r">Размазывание</span><span class="wlp-pill r">Фазовый сдвиг</span><span class="wlp-pill r">Потеря границ</span></div>
+        <ul>
+          <li>Пик «размазывается» на <i>w</i> недель</li>
+          <li>Реакция опаздывает на <i>w</i>/2</li>
+          <li>Не разделяет тренд, сезонность и всплеск</li>
+        </ul>
+      </div>
+      <div>
+        <svg style="width:100%;height:110px" viewBox="0 0 300 110" preserveAspectRatio="none">
+          <polyline fill="none" stroke="var(--kimi-color-text-quaternary)" stroke-width="1.5" points="0,95 30,93 60,90 90,40 120,30 150,35 180,85 210,90 240,91 270,92 300,93"/>
+          <polyline fill="none" stroke="var(--kimi-chart-2)" stroke-width="2" stroke-dasharray="4,3" points="0,93 30,91 60,80 90,60 120,50 150,55 180,70 210,80 240,85 270,88 300,90"/>
+          <text x="270" y="18" font-size="9" fill="var(--kimi-color-text-quaternary)">SMA</text>
+          <text x="270" y="32" font-size="9" fill="var(--kimi-chart-2)">Сигнал</text>
+        </svg>
+        <div style="font-size:11px;color:var(--kimi-color-text-quaternary);text-align:center">SMA запаздывает и размывает пик</div>
+      </div>
+    </div>
+  </div>
+  <div class="wlp-card">
+    <h3>Управленческая рамка семинара 1-1</h3>
+    <div class="wlp-cols">
+      <div>
+        <p><strong>Целевой запас</strong> — риск дефицита ≤ 5 %</p>
+        <p><strong>Точка заказа</strong> — инициирует закупку</p>
+        <p><strong>Срок поставки</strong> = 1 неделя</p>
+      </div>
+      <div>
+        <p><strong>Проблема:</strong> SMA не локализует вспышку → прогноз запаздывает</p>
+        <p><strong>Упражнение:</strong> найти на глаз три вспышки и сравнить с коллегами</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="wlp-slide" data-t="От Фурье к вейвлетам" data-s="Слайд 3 из 12 — CWT: определение">
+  <div class="wlp-card">
+    <h3>Преобразование Фурье — теряет временную локализацию</h3>
+    <div class="wlp-f">
+      <i>f̂</i>(<i>ω</i>) = <span class="in"><span class="up">∞</span><span class="md">∫</span><span class="dn">−∞</span></span>
+      <i>f</i>(<i>t</i>) <i>e</i><span class="sp">−<i>iωt</i></span> <i>dt</i>
+    </div>
+    <p>Хорошо: частотное разрешение идеально. Плохо: неизвестно, <em>когда</em> изменился спектр.</p>
+  </div>
+  <div class="wlp-card">
+    <h3>Оконное преобразование Фурье (STFT)</h3>
+    <div class="wlp-f">
+      <i>S</i><span class="sb"><i>f</i></span>(<i>ω</i>, <i>τ</i>) = <span class="in"><span class="up">∞</span><span class="md">∫</span><span class="dn">−∞</span></span>
+      <i>f</i>(<i>t</i>) <i>g</i>(<i>t</i>−<i>τ</i>) <i>e</i><span class="sp">−<i>iωt</i></span> <i>dt</i>
+    </div>
+    <p>Фиксированное разрешение: окно <i>g</i> одного размера для всех частот.</p>
+  </div>
+  <div class="wlp-card">
+    <h3>Вейвлеты: адаптивное разрешение</h3>
+    <p>Широкое окно для низких частот, узкое — для высоких. Масштаб <i>a</i> управляет шириной, сдвиг <i>b</i> — положением.</p>
+    <div class="wlp-f">
+      <i>ψ</i><span class="sb"><i>a,b</i></span>(<i>t</i>) = <span class="fr"><span class="tp">1</span><span class="bt">√|<i>a</i>|</span></span>
+      <i>ψ</i><span class="br">(</span><span class="fr"><span class="tp"><i>t</i>−<i>b</i></span><span class="bt"><i>a</i></span></span><span class="br">)</span>
+    </div>
+    <div class="wlp-pills">
+      <span class="wlp-pill">Morlet — гладкие осцилляции</span>
+      <span class="wlp-pill">Mexican Hat — пики / всплески</span>
+      <span class="wlp-pill">Paul, DOG</span>
+    </div>
+  </div>
+</div>
+
+<!-- 4 -->
+<div class="wlp-slide" data-t="Непрерывное вейвлет-преобразование (CWT)" data-s="Слайд 4 из 12 — CWT: формула и скалограмма">
+  <div class="wlp-card">
+    <h3>Определение CWT</h3>
+    <p>Пусть <i>ψ</i>(<i>t</i>) — <strong>материнский вейвлет</strong> с нулевым средним:</p>
+    <div class="wlp-f">
+      <span class="in"><span class="up">∞</span><span class="md">∫</span><span class="dn">−∞</span></span>
+      <i>ψ</i>(<i>t</i>) <i>dt</i> = 0
+    </div>
+    <p><strong>CWT-коэффициенты</strong> — скалярное произведение сигнала с вейвлетом:</p>
+    <div class="wlp-f">
+      <i>W</i><span class="sb"><i>f</i></span>(<i>a</i>, <i>b</i>) = <span class="br">⟨</span><i>f</i>, <i>ψ</i><span class="sb"><i>a,b</i></span><span class="br">⟩</span>
+      = <span class="fr"><span class="tp">1</span><span class="bt">√|<i>a</i>|</span></span>
+      <span class="in"><span class="up">∞</span><span class="md">∫</span><span class="dn">−∞</span></span>
+      <i>f</i>(<i>t</i>) <i>ψ</i><span class="sp">*</span><span class="br">(</span><span class="fr"><span class="tp"><i>t</i>−<i>b</i></span><span class="bt"><i>a</i></span></span><span class="br">)</span> <i>dt</i>
+    </div>
+    <p><i>a</i> &gt; 0 — масштаб (обратно частоте), <i>b</i> — сдвиг по времени, * — комплексное сопряжение.</p>
+  </div>
+  <div class="wlp-card">
+    <h3>Дискретная форма (для ряда <i>x</i>[<i>n</i>] длины <i>N</i>)</h3>
+    <div class="wlp-f">
+      <i>W</i><span class="sb"><i>x</i></span>(<i>a</i>, <i>b</i>) = <span class="fr"><span class="tp">1</span><span class="bt">√<i>a</i></span></span>
+      <span class="sm"><span class="up"><i>N</i>−1</span><span class="md">Σ</span><span class="dn"><i>n</i>=0</span></span>
+      <i>x</i>[<i>n</i>] <i>ψ</i><span class="sp">*</span><span class="br">(</span><span class="fr"><span class="tp"><i>n</i>−<i>b</i></span><span class="bt"><i>a</i></span></span><span class="br">)</span>
+    </div>
+  </div>
+  <div class="wlp-card">
+    <h3>Скалограмма (scalogram)</h3>
+    <p>Визуализация: |<i>W</i><span class="sb"><i>f</i></span>(<i>a</i>,<i>b</i>)|<span class="sp">2</span> в осях (время × масштаб)</p>
+    <div class="wlp-cols">
+      <div>
+        <ul>
+          <li><strong>Малые <i>a</i></strong> → высокие частоты → локализация резких всплесков</li>
+          <li><strong>Большие <i>a</i></strong> → низкие частоты → тренд, сезонность</li>
+          <li><strong>Пики</strong> → моменты сильной корреляции сигнала с вейвлетом</li>
+        </ul>
+      </div>
+      <div>
+        <svg style="width:100%;height:110px" viewBox="0 0 200 110">
+          <rect x="0" y="0" width="200" height="110" fill="var(--kimi-color-surface-muted)" rx="6"/>
+          <text x="8" y="14" font-size="9" fill="var(--kimi-color-text-quaternary)">Масштаб a ↓</text>
+          <text x="150" y="105" font-size="9" fill="var(--kimi-color-text-quaternary)">Время →</text>
+          <ellipse cx="70" cy="25" rx="18" ry="7" fill="var(--kimi-chart-2)" opacity=".5"/>
+          <ellipse cx="130" cy="60" rx="14" ry="5" fill="var(--kimi-chart-1)" opacity=".5"/>
+          <text x="75" y="29" font-size="8" fill="var(--kimi-color-text-primary)">всплеск</text>
+          <text x="135" y="64" font-size="8" fill="var(--kimi-color-text-primary)">сезон</text>
+        </svg>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 5 -->
+<div class="wlp-slide" data-t="Дискретное вейвлет-преобразование (DWT)" data-s="Слайд 5 из 12 — DWT: MRA и банк фильтров">
+  <div class="wlp-card">
+    <h3>Проблема CWT: избыточность</h3>
+    <p>Коэффициентов больше, чем точек в сигнале. DWT: <i>a</i> = 2<span class="sp"><i>j</i></span>, <i>b</i> = <i>k</i>·2<span class="sp"><i>j</i></span></p>
+    <div class="wlp-f">
+      <i>ψ</i><span class="sb"><i>j,k</i></span>(<i>t</i>) = 2<span class="sp">−<i>j</i>/2</span>
+      <i>ψ</i><span class="br">(</span>2<span class="sp">−<i>j</i></span><i>t</i> − <i>k</i><span class="br">)</span>
+    </div>
+  </div>
+  <div class="wlp-card">
+    <h3>Мультиразрешительный анализ (MRA)</h3>
+    <div class="wlp-f">
+      <i>f</i>(<i>t</i>) = <span class="sm"><span class="up"></span><span class="md">Σ</span><span class="dn"><i>k</i></span></span>
+      <i>c</i><span class="sb"><i>J,k</i></span> <i>φ</i><span class="sb"><i>J,k</i></span>(<i>t</i>) +
+      <span class="sm"><span class="up"><i>J</i></span><span class="md">Σ</span><span class="dn"><i>j</i>=1</span></span>
+      <span class="sm"><span class="up"></span><span class="md">Σ</span><span class="dn"><i>k</i></span></span>
+      <i>d</i><span class="sb"><i>j,k</i></span> <i>ψ</i><span class="sb"><i>j,k</i></span>(<i>t</i>)
+    </div>
+    <div class="wlp-cols">
+      <div>
+        <p><strong><i>φ</i><span class="sb"><i>J,k</i></span></strong> — масштабирующая функция</p>
+        <p><strong><i>ψ</i><span class="sb"><i>j,k</i></span></strong> — вейвлет-функция</p>
+        <p><strong><i>c</i><span class="sb"><i>J,k</i></span></strong> — аппроксимация</p>
+        <p><strong><i>d</i><span class="sb"><i>j,k</i></span></strong> — детали</p>
+      </div>
+      <div>
+        <svg style="width:100%;height:110px" viewBox="0 0 200 110">
+          <rect x="0" y="0" width="200" height="110" fill="var(--kimi-color-surface-muted)" rx="6"/>
+          <text x="10" y="18" font-size="11" fill="var(--kimi-color-text-primary)" font-weight="500">A₃ — аппроксимация</text>
+          <text x="10" y="40" font-size="11" fill="var(--kimi-chart-1)">D₃ — низкие детали</text>
+          <text x="10" y="62" font-size="11" fill="var(--kimi-chart-3)">D₂ — средние детали</text>
+          <text x="10" y="84" font-size="11" fill="var(--kimi-chart-2)">D₁ — высокие / шум</text>
+          <line x1="150" y1="14" x2="185" y2="14" stroke="var(--kimi-color-text-primary)" stroke-width="2"/>
+          <line x1="150" y1="36" x2="185" y2="36" stroke="var(--kimi-chart-1)" stroke-width="2"/>
+          <line x1="150" y1="58" x2="185" y2="58" stroke="var(--kimi-chart-3)" stroke-width="2"/>
+          <line x1="150" y1="80" x2="185" y2="80" stroke="var(--kimi-chart-2)" stroke-width="2"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+  <div class="wlp-card">
+    <h3>Алгоритм Малла: банк фильтров</h3>
+    <div class="wlp-f">
+      <i>c</i><span class="sb"><i>j</i>+1</span>[<i>n</i>] = <span class="sm"><span class="up"></span><span class="md">Σ</span><span class="dn"><i>k</i></span></span>
+      <i>h</i>[<i>k</i>−2<i>n</i>] <i>c</i><span class="sb"><i>j</i></span>[<i>k</i>]
+      <span style="margin-left:12px">(low-pass)</span>
+    </div>
+    <div class="wlp-f">
+      <i>d</i><span class="sb"><i>j</i>+1</span>[<i>n</i>] = <span class="sm"><span class="up"></span><span class="md">Σ</span><span class="dn"><i>k</i></span></span>
+      <i>g</i>[<i>k</i>−2<i>n</i>] <i>c</i><span class="sb"><i>j</i></span>[<i>k</i>]
+      <span style="margin-left:12px">(high-pass)</span>
+    </div>
+    <p><i>h</i>[<i>n</i>] — low-pass, <i>g</i>[<i>n</i>] — high-pass, ↓2 — прореживание</p>
+  </div>
+</div>
+
+<!-- 6 -->
+<div class="wlp-slide" data-t="DWT для семинара: db4, 3 уровня" data-s="Слайд 6 из 12 — Практика: разложение ряда ЛС">
+  <div class="wlp-card">
+    <h3>Исходный сигнал: <i>x</i>[<i>n</i>] — недельный расход ЛС, 104 недели</h3>
+    <p>После DWT (вейвлет Добеши <strong>db4</strong>, уровень 3):</p>
+    <div class="wlp-f">
+      <i>x</i>[<i>n</i>] = <i>A</i><span class="sb">3</span>[<i>n</i>] + <i>D</i><span class="sb">3</span>[<i>n</i>] + <i>D</i><span class="sb">2</span>[<i>n</i>] + <i>D</i><span class="sb">1</span>[<i>n</i>]
+    </div>
+  </div>
+  <div class="wlp-card">
+    <table class="wlp-tb">
+      <tr><th>Компонента</th><th>Содержимое</th><th>Интерпретация</th></tr>
+      <tr><td><strong><i>A</i><span class="sb">3</span></strong></td><td>Аппроксимация уровня 3</td><td>Тренд + долгосрочный сезон</td></tr>
+      <tr><td><strong><i>D</i><span class="sb">3</span></strong></td><td>Детали уровня 3</td><td>Межквартальные колебания</td></tr>
+      <tr><td><strong><i>D</i><span class="sb">2</span></strong></td><td>Детали уровня 2</td><td>Месячные колебания</td></tr>
+      <tr><td><strong><i>D</i><span class="sb">1</span></strong></td><td>Детали уровня 1</td><td>Недельный шум</td></tr>
+    </table>
+  </div>
+  <div class="wlp-card">
+    <h3>Ключевое преимущество перед SMA</h3>
+    <div class="wlp-cols">
+      <div>
+        <p><strong>Скользящее среднее:</strong></p>
+        <ul><li>Смешивает все частоты</li><li>Размазывает вспышку</li><li>Не отделить сезон от аномалии</li></ul>
+      </div>
+      <div>
+        <p><strong>DWT:</strong></p>
+        <ul><li>Вспышка в конкретных деталях</li><li>Без размытия по времени</li><li>Каждая компонента отдельно</li></ul>
+      </div>
+    </div>
+    <div class="wlp-pills">
+      <span class="wlp-pill g">Ортогональность</span>
+      <span class="wlp-pill g">Локализация</span>
+      <span class="wlp-pill g">Интерпретируемость</span>
+    </div>
+  </div>
+</div>
+
+<!-- 7 -->
+<div class="wlp-slide" data-t="Денойзинг: мягкий порог" data-s="Слайд 7 из 12 — Семинар 1-2: подавление шума">
+  <div class="wlp-card">
+    <h3>Модель сигнала с шумом</h3>
+    <div class="wlp-f">
+      <i>x</i>[<i>n</i>] = <i>s</i>[<i>n</i>] + <i>σ</i><i>ε</i>[<i>n</i>]
+    </div>
+  </div>
+  <div class="wlp-card">
+    <h3>Жёсткий порог (hard)</h3>
+    <div class="wlp-f">
+      <i>d̂</i><span class="sb"><i>j,k</i></span> = <span class="br">{</span>
+      <span style="display:inline-block;text-align:left">
+        <i>d</i><span class="sb"><i>j,k</i></span>,  |<i>d</i><span class="sb"><i>j,k</i></span>| &gt; <i>T</i><br>
+        0,  |<i>d</i><span class="sb"><i>j,k</i></span>| ≤ <i>T</i>
+      </span>
+    </div>
+    <p>Проблема: артефакты Гиббса (прыжки на границах).</p>
+  </div>
+  <div class="wlp-card">
+    <h3>Мягкий порог (soft) — для семинара 1-2</h3>
+    <div class="wlp-f">
+      <i>d̂</i><span class="sb"><i>j,k</i></span> = sign(<i>d</i><span class="sb"><i>j,k</i></span>) · max(|<i>d</i><span class="sb"><i>j,k</i></span>| − <i>T</i>, 0)
+    </div>
+    <p>Преимущество: непрерывность, меньше артефактов.</p>
+  </div>
+  <div class="wlp-card">
+    <h3>Практика семинара 1-2: три шага</h3>
+    <div class="wlp-cols">
+      <div>
+        <p><strong>1. Обнуление <i>D</i><span class="sb">1</span></strong></p>
+        <p>Высокочастотный шум удаляется полностью.</p>
+      </div>
+      <div>
+        <p><strong>2. Мягкий порог на <i>D</i><span class="sb">2</span>, <i>D</i><span class="sb">3</span></strong></p>
+        <p>Универсальный порог Донохо–Джонстона:</p>
+        <div class="wlp-f">
+          <i>T</i> = <i>σ</i>√<span class="br">(</span>2 ln <i>N</i><span class="br">)</span>
+        </div>
+      </div>
+    </div>
+    <p><strong>3. Реконструкция:</strong> <i>x̂</i>[<i>n</i>] = <i>A</i><span class="sb">3</span> + <i>D̂</i><span class="sb">3</span> + <i>D̂</i><span class="sb">2</span></p>
+  </div>
+</div>
+
+<!-- 8 -->
+<div class="wlp-slide" data-t="Выделение сезона и всплесков" data-s="Слайд 8 из 12 — Семинар 1-2: анализ остатков">
+  <div class="wlp-card">
+    <h3>После денойзинга: три шага анализа</h3>
+    <div class="wlp-cols">
+      <div>
+        <p><strong>1. Сезонный профиль</strong> по номеру недели <i>w</i> ∈ {1,…,52}:</p>
+        <div class="wlp-f">
+          <i>S</i>[<i>w</i>] = median<span class="br">(</span>{ <i>x̂</i>[<i>n</i>] : week(<i>n</i>) = <i>w</i> }<span class="br">)</span>
+        </div>
+      </div>
+      <div>
+        <p><strong>2. Остатки:</strong></p>
+        <div class="wlp-f">
+          <i>r</i>[<i>n</i>] = <i>x</i>[<i>n</i>] − trend[<i>n</i>] − <i>S</i>[week(<i>n</i>)]
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="wlp-card">
+    <h3>3. Всплески: стандартизированные остатки</h3>
+    <div class="wlp-f">
+      <i>z</i>[<i>n</i>] = <span class="fr"><span class="tp"><i>r</i>[<i>n</i>] − <i>μ</i><span class="sb"><i>r</i></span></span><span class="bt"><i>σ</i><span class="sb"><i>r</i></span></span></span>
+      ,  |<i>z</i>[<i>n</i>]| &gt; 2.5
+    </div>
+    <div class="wlp-pills">
+      <span class="wlp-pill r">|z| &gt; 2.5 → всплеск</span>
+      <span class="wlp-pill gr">μᵣ — среднее остатков</span>
+      <span class="wlp-pill gr">σᵣ — стандартное отклонение</span>
+    </div>
+    <p style="margin-top:8px"><strong>Управленческий смысл:</strong> <i>z</i> &gt; 2.5 — внеплановый заказ. Это не сезон, а аномалия.</p>
+  </div>
+  <div class="wlp-card">
+    <svg style="width:100%;height:120px" viewBox="0 0 400 120">
+      <rect x="0" y="0" width="400" height="120" fill="var(--kimi-color-surface-muted)" rx="8"/>
+      <polyline fill="none" stroke="var(--kimi-chart-1)" stroke-width="2.5" points="10,90 40,78 70,58 100,42 130,38 160,46 190,65 220,82 250,86 280,78 310,58 340,42 370,38 400,48"/>
+      <polyline fill="none" stroke="var(--kimi-color-text-primary)" stroke-width="1.5" points="10,92 40,80 70,60 100,44 130,40 160,48 190,67 220,84 250,88 280,25 310,60 340,44 370,40 400,50"/>
+      <circle cx="280" cy="25" r="5" fill="var(--kimi-chart-2)"/>
+      <text x="292" y="22" font-size="11" fill="var(--kimi-chart-2)" font-weight="500">всплеск (z &gt; 2.5)</text>
+      <text x="10" y="115" font-size="10" fill="var(--kimi-chart-1)">— сезонный профиль S[w]</text>
+      <text x="210" y="115" font-size="10" fill="var(--kimi-color-text-primary)">— фактический расход</text>
+    </svg>
+  </div>
+</div>
+
+<!-- 9 -->
+<div class="wlp-slide" data-t="Прогноз на 4 недели" data-s="Слайд 9 из 12 — Семинар 1-2: тренд + сезон + интервал">
+  <div class="wlp-card">
+    <h3>Модель прогноза</h3>
+    <div class="wlp-f">
+      <i>x̂</i><span class="sb"><i>t</i>+<i>h</i></span> = trend<span class="sb"><i>t</i>+<i>h</i></span> + <i>S</i>[week(<i>t</i>+<i>h</i>)] + <i>ε</i><span class="sb"><i>t</i>+<i>h</i></span>
+      ,  <i>h</i> = 1…4
+    </div>
+  </div>
+  <div class="wlp-card">
+    <h3>1. Тренд: линейная регрессия по последнему кварталу</h3>
+    <div class="wlp-f">
+      trend(<i>t</i>) = <i>α</i> + <i>βt</i>,  <i>t</i> ∈ [<i>T</i>−12, <i>T</i>]
+    </div>
+    <p>13 недель — достаточно для устойчивой оценки, но не для устаревших паттернов.</p>
+  </div>
+  <div class="wlp-card">
+    <h3>2. Сезон + 3. Доверительный интервал 95 %</h3>
+    <div class="wlp-f">
+      <i>x̂</i><span class="sb"><i>t</i>+<i>h</i></span> ± <i>z</i><span class="sb">0.975</span> · <i>σ̂</i><span class="sb">res</span> · √<span class="br">(</span>1 + <span class="fr"><span class="tp">1</span><span class="bt"><i>N</i><span class="sb">quarter</span></span></span> + <span class="fr"><span class="tp">(<i>t</i>+<i>h</i> − <i>t̄</i>)<span class="sp">2</span></span><span class="bt">Σ(<i>t</i><span class="sb"><i>i</i></span> − <i>t̄</i>)<span class="sp">2</span></span></span><span class="br">)</span>
+    </div>
+    <p><i>σ̂</i><span class="sb">res</span> — стандартное отклонение остатков <em>после</em> денойзинга.</p>
+    <div class="wlp-pills">
+      <span class="wlp-pill g">z₀.₉₇₅ ≈ 1.96</span>
+      <span class="wlp-pill">Nquarter = 13</span>
+      <span class="wlp-pill gr">Риск дефицита ≈ 2.5 % в хвост</span>
+    </div>
+  </div>
+</div>
+
+<!-- 10 -->
+<div class="wlp-slide" data-t="2D-DWT: обработка изображений" data-s="Слайд 10 из 12 — Расширение на два измерения">
+  <div class="wlp-card">
+    <h3>Двумерное DWT</h3>
+    <p>1D-фильтры по строкам и столбцам. На каждом уровне — 4 субполосы:</p>
+    <div class="wlp-cols">
+      <div>
+        <div class="wlp-f" style="font-size:13px">
+          <i>I</i>(<i>x</i>,<i>y</i>) → <span class="br">{</span>
+          <span style="display:inline-block;text-align:left">
+            <strong>LL</strong> — аппроксимация<br>
+            <strong>LH</strong> — гориз. детали<br>
+            <strong>HL</strong> — верт. детали<br>
+            <strong>HH</strong> — диаг. детали
+          </span>
+        </div>
+      </div>
+      <div>
+        <svg style="width:100%;height:130px" viewBox="0 0 160 160">
+          <rect x="0" y="0" width="80" height="80" fill="var(--kimi-color-surface-strong)" stroke="var(--kimi-color-border)"/>
+          <rect x="80" y="0" width="80" height="80" fill="var(--kimi-color-surface-muted)" stroke="var(--kimi-color-border)"/>
+          <rect x="0" y="80" width="80" height="80" fill="var(--kimi-color-surface-muted)" stroke="var(--kimi-color-border)"/>
+          <rect x="80" y="80" width="80" height="80" fill="var(--kimi-color-surface-muted)" stroke="var(--kimi-color-border)"/>
+          <text x="40" y="48" text-anchor="middle" font-size="14" fill="var(--kimi-color-text-primary)" font-weight="500">LL</text>
+          <text x="120" y="48" text-anchor="middle" font-size="14" fill="var(--kimi-chart-1)">LH</text>
+          <text x="40" y="128" text-anchor="middle" font-size="14" fill="var(--kimi-chart-3)">HL</text>
+          <text x="120" y="128" text-anchor="middle" font-size="14" fill="var(--kimi-chart-2)">HH</text>
+        </svg>
+      </div>
+    </div>
+  </div>
+  <div class="wlp-card">
+    <h3>Практические задачи 2D-вейвлетов</h3>
+    <div class="wlp-cols">
+      <div>
+        <p><strong>1. Сжатие (JPEG 2000)</strong></p>
+        <p>Квантование LH, HL, HH. Агрессивнее для высоких уровней.</p>
+        <p><strong>2. Денойзинг</strong></p>
+        <p>Порог на деталях, LL без изменений.</p>
+      </div>
+      <div>
+        <p><strong>3. Контуры</strong></p>
+        <p>Реконструкция из LH, HL, HH. Инвариантность к сдвигу.</p>
+        <p><strong>4. Fusion</strong></p>
+        <p>LL — усреднение, детали — максимум.</p>
+      </div>
+    </div>
+  </div>
+  <div class="wlp-card">
+    <h3>Формула: LL-коэффициенты</h3>
+    <div class="wlp-f">
+      <i>c</i><span class="sb"><i>j</i>+1</span><span class="sp">LL</span>[<i>m</i>,<i>n</i>] = <span class="sm"><span class="up"></span><span class="md">Σ</span><span class="dn"><i>k</i>,<i>l</i></span></span>
+      <i>h</i>[<i>k</i>] <i>h</i>[<i>l</i>] <i>c</i><span class="sb"><i>j</i></span><span class="sp">LL</span>[2<i>m</i>−<i>k</i>, 2<i>n</i>−<i>l</i>]
+    </div>
+    <p>Аналогично: LH (h·g), HL (g·h), HH (g·g).</p>
+  </div>
+</div>
+
+<!-- 11 -->
+<div class="wlp-slide" data-t="Сравнение: CWT vs DWT" data-s="Слайд 11 из 12 — Когда что использовать">
+  <div class="wlp-card">
+    <table class="wlp-tb">
+      <tr><th>Критерий</th><th>CWT</th><th>DWT</th></tr>
+      <tr><td>Избыточность</td><td>Высокая</td><td>Минимальная (ортогональный базис)</td></tr>
+      <tr><td>Разрешение</td><td>Любое <i>a</i></td><td>Только 2<span class="sp"><i>j</i></span></td></tr>
+      <tr><td>Скорость</td><td>O(<i>N</i><span class="sp">2</span>)</td><td>O(<i>N</i>)</td></tr>
+      <tr><td>Применение</td><td>Визуализация (скалограмма)</td><td>Сжатие, денойзинг, прогноз</td></tr>
+      <tr><td>Для семинара</td><td>Визуализация вспышек</td><td>Декомпозиция, денойзинг, прогноз</td></tr>
+    </table>
+  </div>
+  <div class="wlp-card">
+    <h3>Почему вейвлет лучше SMA для запасов?</h3>
+    <table class="wlp-tb">
+      <tr><th>Ситуация</th><th>SMA</th><th>DWT</th></tr>
+      <tr><td>Вспышка 1–2 недели</td><td>Размазывает на окно</td><td>Локализована в <i>D</i><span class="sb">2</span>, <i>D</i><span class="sb">3</span></td></tr>
+      <tr><td>Сезонный подъём</td><td>Запаздывает</td><td>Выделяется в <i>A</i><span class="sb">3</span> + профиль</td></tr>
+      <tr><td>Шум</td><td>Подавляет, но размывает</td><td>Удаляется порогом</td></tr>
+      <tr><td>Прогноз 4 недель</td><td>Линейная экстраполяция</td><td>Тренд + сезон + интервал</td></tr>
+    </table>
+    <div class="wlp-pills" style="margin-top:8px">
+      <span class="wlp-pill g">Ортогональность</span>
+      <span class="wlp-pill g">Мультиразрешение</span>
+      <span class="wlp-pill g">Адаптивность</span>
+    </div>
+  </div>
+</div>
+
+<!-- 12 -->
+<div class="wlp-slide" data-t="Практический алгоритм: псевдокод" data-s="Слайд 12 из 12 — Семинар 1-2: Python + pywt">
+  <div class="wlp-card">
+    <h3>Пошаговый алгоритм (Python / pywt)</h3>
+    <div class="wlp-code">
+<span class="c"># Семинар 1-2: вейвлет-анализ расхода ЛС</span>
+<span class="k">import</span> pywt
+<span class="k">import</span> numpy <span class="k">as</span> np
+<span class="k">import</span> pandas <span class="k">as</span> pd
+
+<span class="c"># 1. Загрузка</span>
+df = pd.read_csv(<span class="s">'drug_usage.csv'</span>)
+series = df[<span class="s">'usage'</span>].values  <span class="c"># 104 недели</span>
+
+<span class="c"># 2. DWT: db4, уровень 3</span>
+coeffs = pywt.wavedec(series, <span class="s">'db4'</span>, level=<span class="f">3</span>)
+cA3, cD3, cD2, cD1 = coeffs
+
+<span class="c"># 3. Денойзинг</span>
+cD1_denoised = np.zeros_like(cD1)
+sigma = np.median(np.abs(cD2)) / <span class="f">0.6745</span>
+T = sigma * np.sqrt(<span class="f">2</span> * np.log(len(series)))
+cD2_d = np.sign(cD2) * np.maximum(np.abs(cD2) - T, <span class="f">0</span>)
+cD3_d = np.sign(cD3) * np.maximum(np.abs(cD3) - T, <span class="f">0</span>)
+
+<span class="c"># 4. Реконструкция</span>
+denoised = pywt.waverec([cA3, cD3_d, cD2_d, cD1_d], <span class="s">'db4'</span>)
+
+<span class="c"># 5. Сезонный профиль + всплески</span>
+<span class="c"># 6. Прогноз на 4 недели</span>
+    </div>
+  </div>
+  <div class="wlp-card">
+    <h3>Контрольные вопросы для семинара</h3>
+    <div class="wlp-cols">
+      <div>
+        <ul>
+          <li>Почему CWT избыточен, а DWT — нет?</li>
+          <li>Как интерпретировать <i>d</i><span class="sb"><i>j,k</i></span> на уровне <i>j</i> = 3?</li>
+          <li>Почему мягкий порог, а не жёсткий?</li>
+        </ul>
+      </div>
+      <div>
+        <ul>
+          <li>Как связан масштаб <i>a</i> в CWT с уровнем <i>j</i> в DWT?</li>
+          <li>Почему db4, а не sym или Хаар?</li>
+          <li>Как всплеск влияет на точку заказа?</li>
+        </ul>
+      </div>
+    </div>
+    <p style="margin-top:8px; font-size:13px; color:var(--kimi-color-text-tertiary)">
+      <strong>Ответ на db4:</strong> компактная поддержка + гладкость, оптимально для экономических рядов.
+    </p>
+  </div>
+  <div class="wlp-card">
+    <h3>Литература</h3>
+    <ul>
+      <li>S. Mallat — <em>A Wavelet Tour of Signal Processing</em></li>
+      <li>I. Daubechies — <em>Ten Lectures on Wavelets</em></li>
+      <li>C. Torrence, G. Compo — <em>A Practical Guide to Wavelet Analysis</em></li>
+    </ul>
+    <div class="wlp-pills">
+      <span class="wlp-pill">Python: PyWavelets</span>
+      <span class="wlp-pill">MATLAB: wavedec / waverec</span>
+      <span class="wlp-pill">R: wavethresh</span>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var slides = document.querySelectorAll('.wlp-slide');
+  var n = slides.length, cur = 0;
+  var dots = document.getElementById('wlpDots');
+  for(var i=0;i<n;i++){
+    var d = document.createElement('i');
+    d.onclick = (function(idx){ return function(){ wlpGoTo(idx); }; })(i);
+    dots.appendChild(d);
+  }
+  function wlpUpdate(){
+    slides.forEach(function(s,i){ s.classList.toggle('on', i===cur); });
+    var ds = dots.querySelectorAll('i');
+    ds.forEach(function(d,i){ d.classList.toggle('on', i===cur); });
+    document.getElementById('wlpT').textContent = slides[cur].dataset.t;
+    document.getElementById('wlpS').textContent = slides[cur].dataset.s;
+    document.getElementById('wlpBar').style.width = Math.round((cur+1)/n*100)+'%';
+    document.getElementById('wlpPrev').disabled = cur===0;
+    document.getElementById('wlpNext').disabled = cur===n-1;
+  }
+  window.wlpG = function(dir){ if(cur+dir>=0 && cur+dir<n){ cur+=dir; wlpUpdate(); } };
+  window.wlpGoTo = function(idx){ if(idx>=0 && idx<n){ cur=idx; wlpUpdate(); } };
+  document.addEventListener('keydown', function(e){ if(e.key==='ArrowRight') wlpG(1); if(e.key==='ArrowLeft') wlpG(-1); });
+  wlpUpdate();
+})();
+</script>
+</div>
+</body>
+</html>
