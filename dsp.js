@@ -60,16 +60,32 @@ export function hilbert(x) {
   return {quadrature: im, envelope: re.map((v, i) => Math.hypot(v, im[i]))};
 }
 
-// Real Morlet CWT sampled at integer scales with zero extension at the edges.
-// 5 rad per unit time gives a pseudo-frequency of 5 fs / (2π a).
-export const scaleHz = a => 5 * rate / (tau * a);
-export function morletPower(x, maxScale = 96) {
+// Real-valued mothers sampled at integer scales, with zero extension at the edges.
+// omega is the angular frequency of the mother's spectral peak at unit scale.
+const continuousMothers = {
+  morl: {
+    omega: 5,
+    sample: u => (Math.cos(5*u) - Math.exp(-12.5)) * Math.exp(-0.5*u*u)
+  },
+  mexh: {
+    omega: Math.SQRT2,
+    sample: u => 2 / Math.sqrt(3 * Math.sqrt(Math.PI)) * (1-u*u) * Math.exp(-0.5*u*u)
+  },
+  gaus1: {
+    omega: Math.SQRT2,
+    sample: u => -2 * (2/Math.PI)**0.25 * u * Math.exp(-u*u)
+  }
+};
+export const scaleHz = (scale, mother = 'morl') => continuousMothers[mother].omega * rate / (tau * scale);
+
+export function cwtPower(x, mother = 'morl', maxScale = 96) {
+  const {sample} = continuousMothers[mother];
   const rows = [];
   for (let a = 2; a <= maxScale; a++) {
     const radius = Math.min(Math.ceil(5 * a), x.length - 1);
     const kernel = Array.from({length: 2 * radius + 1}, (_, k) => {
       const u = (k - radius) / a;
-      return (Math.cos(5 * u) - Math.exp(-12.5)) * Math.exp(-0.5 * u * u) / Math.sqrt(a);
+      return sample(u) / Math.sqrt(a);
     });
     const row = [];
     for (let t = 0; t < x.length; t++) {
@@ -81,6 +97,10 @@ export function morletPower(x, maxScale = 96) {
     rows[a] = row;
   }
   return rows;
+}
+
+export function morletPower(x, maxScale = 96) {
+  return cwtPower(x, 'morl', maxScale);
 }
 
 export function haar(x, level) {
@@ -108,6 +128,55 @@ export function haarBands(x, level) {
     const sign = i % block < block / 2 ? 1 : -1;
     return sign * details[level - 1][Math.floor(i / block)] / norm;
   });
+  return {coarse, detail};
+}
+
+// Orthonormal decomposition low-pass taps in PyWavelets order.
+const lowPassTaps = {
+  db4: [-0.010597401785069032, 0.0328830116668852, 0.030841381835560764,
+    -0.18703481171909309, -0.027983769416859854, 0.6308807679298589,
+    0.7148465705529157, 0.2303778133088965],
+  sym4: [-0.07576571478927333, -0.02963552764599851, 0.49761866763201545,
+    0.8037387518059161, 0.29785779560527736, -0.09921954357684722,
+    -0.012603967262037833, 0.0322231006040427]
+};
+
+export function discreteBands(x, level, mother = 'haar') {
+  if (mother === 'haar') return haarBands(x, level);
+  const low = lowPassTaps[mother];
+  const high = low.map((_, i) => (i % 2 ? 1 : -1) * low[low.length-1-i]);
+  // The input windows are dyadic. Wrap taps across each level's endpoints
+  // using the periodization convention and the transpose filters for synthesis.
+  const index = (k, tap, length) => (2*k + low.length/2 - tap + length) % length;
+  let approx = x, detail;
+  for (let depth = 0; depth < level; depth++) {
+    const next = Array(approx.length/2).fill(0);
+    detail = Array(next.length).fill(0);
+    for (let k = 0; k < next.length; k++) {
+      for (let i = 0; i < low.length; i++) {
+        const value = approx[index(k, i, approx.length)];
+        next[k] += low[i] * value;
+        detail[k] += high[i] * value;
+      }
+    }
+    approx = next;
+  }
+
+  function expand(band, taps) {
+    const out = Array(2*band.length).fill(0);
+    for (let k = 0; k < band.length; k++) {
+      for (let i = 0; i < taps.length; i++) {
+        out[index(k, i, out.length)] += taps[i] * band[k];
+      }
+    }
+    return out;
+  }
+  let coarse = expand(approx, low);
+  detail = expand(detail, high);
+  for (let depth = 1; depth < level; depth++) {
+    coarse = expand(coarse, low);
+    detail = expand(detail, low);
+  }
   return {coarse, detail};
 }
 

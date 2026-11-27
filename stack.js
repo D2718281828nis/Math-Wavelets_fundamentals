@@ -1,12 +1,29 @@
-import {haarBands, rate, scaleHz, size} from './dsp.js';
+import {discreteBands, rate, scaleHz, size} from './dsp.js';
 import {colors, heat, lines} from './charts.js';
 
-const stackState = {length: size, first: 0, cursor: 256, scale: 12, level: 3, allChannels: false};
+const cwtChoices = {
+  morl: ['Morlet', 'Морле'],
+  mexh: ['Mexican hat', 'Мексиканская шляпа'],
+  gaus1: ['Gaussian derivative (gaus1)', 'Производная гауссианы (gaus1)']
+};
+const dwtChoices = {
+  haar: ['Haar', 'Хаар'],
+  db4: ['Daubechies 4 (db4)', 'Добеши 4 (db4)'],
+  sym4: ['Symlet 4 (sym4)', 'Симлет 4 (sym4)']
+};
+
+const stackState = {length: size, first: 0, cursor: 256, scale: 12, level: 3, allChannels: false, cwt: 'morl', dwt: 'haar'};
 
 export function stackPanel(tr, recorded) {
   const field = (text, control) => '<label class="control">' + text + ' ' + control + '</label>';
   const range = (id, min, max, value) =>
     '<input type="range" id="stack-' + id + '" min="' + min + '" max="' + max + '" value="' + value + '">';
+  function motherSelect(key, choices) {
+    const options = Object.entries(choices).map(([value, label]) =>
+      '<option value="' + value + '"' + (stackState[key] === value ? ' selected' : '') + '>' +
+      tr(...label) + '</option>');
+    return '<select id="stack-' + key + '">' + options.join('') + '</select>';
+  }
   const durations = [1, 2, 4].map(seconds =>
     '<option value="' + seconds * rate + '"' + (seconds * rate === stackState.length ? ' selected' : '') + '>' +
     seconds + ' ' + tr('s', 'с') + '</option>').join('');
@@ -16,18 +33,20 @@ export function stackPanel(tr, recorded) {
       'Перемещайте указатель, коснитесь графика или используйте ползунок курсора, чтобы посмотреть один отсчёт во всех рядах.') + '</p>' +
     '<div class="controls stack-settings">' +
     field(tr('Window', 'Окно'), '<select id="stack-window">' + durations + '</select>') +
-    field(tr('Morlet scale', 'Масштаб Морле'), range('scale', 2, 48, stackState.scale) + '<output id="stack-scale-value"></output>') +
-    field(tr('Haar level', 'Уровень Хаара'), range('level', 1, 6, stackState.level) + '<output id="stack-level-value"></output>') +
+    field(tr('CWT mother wavelet', 'Материнский вейвлет CWT'), motherSelect('cwt', cwtChoices)) +
+    field(tr('CWT scale', 'Масштаб CWT'), range('scale', 2, 48, stackState.scale) + '<output id="stack-scale-value"></output>') +
+    field(tr('DWT mother wavelet', 'Материнский вейвлет DWT'), motherSelect('dwt', dwtChoices)) +
+    field(tr('DWT level', 'Уровень DWT'), range('level', 1, 6, stackState.level) + '<output id="stack-level-value"></output>') +
     (recorded ? field(tr('Show all EEG channels', 'Все каналы ЭЭГ'), '<input type="checkbox" id="stack-all"' + (stackState.allChannels ? ' checked' : '') + '>') : '') +
     '</div><div class="stack-time-controls">' +
     '<label class="control" id="stack-pan-control">' + tr('Window start','Начало окна') + range('pan', 0, size - stackState.length, stackState.first) + '<output id="stack-start-value"></output></label>' +
     field(tr('Time cursor', 'Курсор времени'), range('cursor', 0, size - 1, stackState.cursor) + '<output id="stack-time"></output>') +
     '</div><div id="stack-plots"></div><p class="caption">' +
-    tr('The dashed line marks the scale used for the CWT power trace. The Haar rows show the detail and approximation reconstructed on the original sampling grid.',
-       'Пунктир отмечает масштаб выбранной кривой мощности CWT. Деталь и аппроксимация Хаара восстановлены на исходной сетке отсчётов.') + '</p></section>';
+    tr('The dashed line marks the scale used for the CWT power trace. Color is relative to the maximum CWT power for the current signal and mother wavelet. DWT detail and approximation are reconstructed on the sample grid with periodic boundaries.',
+       'Пунктир отмечает масштаб выбранной кривой мощности CWT. Цвет показывает мощность относительно максимума CWT для выбранных сигнала и вейвлета. Деталь и аппроксимация DWT восстановлены на сетке отсчётов с периодическими граничными условиями.') + '</p></section>';
 }
 
-export function drawStack(panel, x, powerRows, powerReference, eeg, channel, tr) {
+export function drawStack(panel, x, getPower, eeg, channel, tr) {
   const get = name => panel.querySelector('#stack-' + name);
   const offset = eeg?.start ?? 0;
   const seconds = tr('s', 'с');
@@ -49,8 +68,10 @@ export function drawStack(panel, x, powerRows, powerReference, eeg, channel, tr)
   }
 
   function replot() {
-    const {first, length, scale, level} = stackState;
-    const {coarse, detail} = haarBands(x, level);
+    const {first, length, scale, level, cwt, dwt} = stackState;
+    const {rows: powerRows, reference: powerReference} = getPower(cwt);
+    const {coarse, detail} = discreteBands(x, level, dwt);
+    const discreteName = tr(...dwtChoices[dwt]);
     const startTime = offset + first / rate;
     const duration = length / rate;
     const units = tr('a.u.','усл. ед.');
@@ -63,16 +84,16 @@ export function drawStack(panel, x, powerRows, powerReference, eeg, channel, tr)
         if (name !== channel) tracks.push({title:name, data:samples, unit:units, color:'#718a7d'});
       }
     }
-    const cwtLabel = tr('Morlet scalogram','Скейлограмма Морле');
+    const cwtLabel = tr('Scalogram','Скейлограмма') + ' · ' + tr(...cwtChoices[cwt]);
     tracks.push(
       {title:cwtLabel, heatmap:true, unit:tr('Scale','Масштаб')},
       {title:tr('CWT power at scale ','Мощность CWT на масштабе ') + scale, data:powerRows[scale],
         unit:tr('Power (a.u.²)','Мощность (усл. ед.²)'), positive:true, color:'#38569b',
-        note:'≈ ' + format(scaleHz(scale)) + ' ' + frequencyUnit},
-      {title:tr('Haar detail','Деталь Хаара') + ' · D' + level, data:detail, unit:units, stepped:true, color:'#ad622e',
+        note:'≈ ' + format(scaleHz(scale, cwt)) + ' ' + frequencyUnit},
+      {title:tr('Detail','Деталь') + ' · D' + level + ' · ' + discreteName, data:detail, unit:units, stepped:dwt === 'haar', color:'#ad622e',
         note:tr('Nominal band ','Номинальная полоса ') + bounds(level)},
-      {title:tr('Haar approximation','Аппроксимация Хаара') + ' · A' + level, data:coarse, unit:units, stepped:true,
-        note:tr('Block average','Среднее по блоку') + ' · ' + 2**level + ' ' + tr('samples','отсч.')});
+      {title:tr('Approximation','Аппроксимация') + ' · A' + level + ' · ' + discreteName, data:coarse, unit:units, stepped:dwt === 'haar',
+        note:tr('Nominal band ','Номинальная полоса ') + '0–' + rate / 2**(level+1) + ' ' + frequencyUnit});
     const rows = tracks.map((track, n) => {
       const row = document.createElement('section');
       row.className = 'stack-row' + (track.heatmap ? ' stack-heat' : '');
@@ -136,6 +157,9 @@ export function drawStack(panel, x, powerRows, powerReference, eeg, channel, tr)
     stackState.first = first;
     replot();
   };
+  for (const key of ['cwt', 'dwt']) {
+    get(key).onchange = event => { stackState[key] = event.target.value; replot(); };
+  }
   for (const key of ['scale', 'level']) {
     get(key).oninput = event => { stackState[key] = Number(event.target.value); replot(); };
   }
