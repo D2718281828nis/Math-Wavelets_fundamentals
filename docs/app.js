@@ -1,4 +1,4 @@
-import {rate, size, signal, spectrum, haar, morletPower, scaleHz, hilbert, butterBandpass, Detrending, fastICA, rms} from './dsp.js';
+import {rate, size, signal, spectrum, haar, cwtPower, scaleHz, hilbert, butterBandpass, Detrending, fastICA, rms} from './dsp.js';
 import {stackPanel, drawStack} from './stack.js';
 import {lines, heat, colors, waveArt} from './charts.js';
 
@@ -29,7 +29,7 @@ function names() {return {
   hilbert:tr('Hilbert envelope','Огибающая Гильберта'),detrend:tr('Detrending','Удаление тренда'),theory:tr('Theory notes','Теория')
 };}
 function subtitles() {return {
-  stack:tr('Follow a signal through the Morlet scalogram and Haar decomposition on one time axis.', 'Проследите сигнал на скейлограмме Морле и в разложении Хаара на общей оси времени.'),
+  stack:tr('Follow a signal through the scalogram and discrete wavelet decomposition on one time axis.', 'Проследите сигнал на скейлограмме и в дискретном вейвлет-разложении на общей оси времени.'),
   explore:tr('Explore one signal in time, frequency and wavelet space.','Исследуйте один сигнал во времени, по частотам и по масштабам.'),
   scales:tr('Change the scale interval and follow the same event across both scalograms.','Меняйте диапазон масштабов и сравнивайте одно событие на двух скейлограммах.'),
   ica:tr('Separate two observed channels into statistically independent components.','Разложите два наблюдаемых канала на статистически независимые компоненты.'),
@@ -125,14 +125,14 @@ function render() {
   if($('retry')) $('retry').onclick=loadEEG;
   draw();
 }
-function power(x) {
-  const key=[state.source,state.freq,state.channel].join('/');
+function power(x, mother = 'morl') {
+  const key=[state.source,state.freq,state.channel,mother].join('/');
   if(key!==cachedKey) {
-    cachedPower=morletPower(x);
+    cachedPower=cwtPower(x, mother);
     cachedPeak=Math.max(...cachedPower.slice(2).map(r=>Math.max(...r)),1e-12);
     cachedKey=key;
   }
-  return cachedPower;
+  return {rows: cachedPower, reference: cachedPeak};
 }
 function corr(a,b) {
   const ma=a.reduce((x,y)=>x+y)/a.length, mb=b.reduce((x,y)=>x+y)/b.length;
@@ -161,11 +161,13 @@ function draw() {
   if(k==='ica') {drawICA();return;}
   const x=signal(state.source,state.freq,eeg?.channels[state.channel]);
   const specPlot=(id,series)=>lines($(id),series,rate/2,tr('Frequency (Hz)','Частота (Гц)'),amp(),{positive:true,includeEndpoint:true,fill:true});
-  const heatPlot=(id,lo,hi)=>heat($(id),power(x),lo,hi,cachedPeak,time(),tr('Scale','Масштаб'));
+  const heatPlot = (id, lo, hi) => {
+    const {rows, reference} = power(x);
+    heat($(id), rows, lo, hi, reference, time(), tr('Scale','Масштаб'));
+  };
   switch(k) {
     case 'stack': {
-      const rows = power(x);
-      drawStack($('stack-panel'), x, rows, cachedPeak, state.source === 'eeg' ? eeg : null, state.channel, tr);
+      drawStack($('stack-panel'), x, mother => power(x, mother), state.source === 'eeg' ? eeg : null, state.channel, tr);
       break;
     }
     case 'explore': {
