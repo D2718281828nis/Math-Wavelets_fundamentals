@@ -26,9 +26,9 @@ function number(v) {
   return String(Number(v.toPrecision(2)));
 }
 
-function frame(canvas, xEnd, yMin, yMax, xLabel, yLabel, decimals = false) {
+function frame(canvas, xEnd, yMin, yMax, xLabel, yLabel, decimals = false, opts = {}) {
   const {ctx,w,h} = surface(canvas);
-  const left=46, top=21, right=w-10, bottom=h-34;
+  const left=46, top=21, right=w-10, bottom=h-(opts.hideTime ? 5 : 34);
   const xx = x => left + x/xEnd*(right-left);
   const yy = y => bottom - (y-yMin)/(yMax-yMin)*(bottom-top);
   ctx.font=mono; ctx.fillStyle='#57675c'; ctx.textBaseline='middle';
@@ -37,13 +37,15 @@ function frame(canvas, xEnd, yMin, yMax, xLabel, yLabel, decimals = false) {
   for (let k=0; k<=nx; k++) {
     const x=xEnd*k/nx;
     ctx.textAlign=k===nx?'right':k===0?'left':'center';
-    ctx.fillText(decimals ? number(x) : String(Number(x.toFixed(2))),xx(x),bottom+10);
+    const tick = x + (opts.startTime || 0);
+    if (!opts.hideTime) ctx.fillText(opts.startTime !== undefined ? String(Number(tick.toFixed(3))) : decimals ? number(x) : String(Number(x.toFixed(2))),xx(x),bottom+10);
     ctx.beginPath(); ctx.moveTo(xx(x),top); ctx.lineTo(xx(x),bottom); ctx.strokeStyle='#e5eae3'; ctx.stroke();
   }
-  ctx.textAlign='center'; ctx.fillText(xLabel,(left+right)/2,h-6);
+  ctx.textAlign='center'; if (!opts.hideTime) ctx.fillText(xLabel,(left+right)/2,h-6);
   ctx.textAlign='right';
-  for (let k=0;k<=4;k++) {
-    const y=yMin+(yMax-yMin)*k/4;
+  const ny = h < 100 ? 2 : 4;
+  for (let k=0;k<=ny;k++) {
+    const y=yMin+(yMax-yMin)*k/ny;
     ctx.fillText(number(y),left-7,yy(y));
     ctx.beginPath(); ctx.moveTo(left,yy(y));ctx.lineTo(right,yy(y));ctx.strokeStyle='#e0e7df';ctx.stroke();
   }
@@ -51,31 +53,38 @@ function frame(canvas, xEnd, yMin, yMax, xLabel, yLabel, decimals = false) {
 }
 export function lines(canvas, series, xEnd, xlabel, ylabel, opts={}) {
   const max=Math.max(...series.flatMap(x=>x.map(Math.abs)),1e-8)*1.07;
-  const {ctx,left,right,top,bottom,yy}=frame(canvas,xEnd,opts.positive?0:-max,max,xlabel,ylabel,true);
+  const {ctx,left,right,top,bottom,yy}=frame(canvas,xEnd,opts.positive?0:-max,max,xlabel,ylabel,true,opts);
   series.forEach((data,n) => {
     ctx.beginPath();
     data.forEach((v,i) => {
       const count = opts.includeEndpoint ? data.length-1 : data.length;
       const x=left + i/count*(right-left), y=yy(v);
-      if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      if(i===0) ctx.moveTo(x,y);
+      else {
+        if (opts.stepped) ctx.lineTo(x,yy(data[i-1]));
+        ctx.lineTo(x,y);
+      }
     });
+    if (opts.stepped) ctx.lineTo(right,yy(data.at(-1)));
     ctx.lineWidth=n===0 ? 1.45 : 1.8; ctx.strokeStyle=(opts.colors||colors)[n];ctx.stroke();
     if(opts.fill && n===0) {
       ctx.lineTo(right,bottom);ctx.lineTo(left,bottom);ctx.closePath();
       const g=ctx.createLinearGradient(0,top,0,bottom);g.addColorStop(0,'#51a38f50');g.addColorStop(1,'#51a38f08');ctx.fillStyle=g;ctx.fill();
     }
   });
+  return {left,right,top,bottom};
 }
 
 const palette = [[33,30,69],[56,79,152],[25,140,155],[122,203,154],[250,231,154]];
-export function heat(canvas, rows, lo, hi, reference, xLabel, yLabel) {
-  const {ctx,left,right,top,bottom} = frame(canvas,4,hi,lo,xLabel,yLabel);
-  const img=document.createElement('canvas'); img.width=rows[lo].length / 2; img.height=hi-lo+1;
+export function heat(canvas, rows, lo, hi, reference, xLabel, yLabel, opts = {}) {
+  const {ctx,left,right,top,bottom} = frame(canvas,opts.duration ?? 4,hi,lo,xLabel,yLabel,false,opts);
+  const img=document.createElement('canvas'); img.width=(opts.sampleCount ?? rows[lo].length) / 2; img.height=hi-lo+1;
   const inner=img.getContext('2d'), pixels=inner.createImageData(img.width,img.height);
   for(let a=lo;a<=hi;a++) {
     // Average adjacent powers before rendering to avoid strobing fast carriers.
     for (let i=0; i<img.width; i++) {
-      const v = (rows[a][2*i] + rows[a][2*i+1]) / 2;
+      const sample = (opts.firstSample ?? 0) + 2*i;
+      const v = (rows[a][sample] + rows[a][sample+1]) / 2;
       const db=10*Math.log10(Math.max(v/reference,1e-12));
       const t=Math.min(1,Math.max(0,1+db/36))*4, j=Math.min(3,Math.floor(t));
       const offset=4*((a-lo)*img.width+i);
@@ -85,4 +94,11 @@ export function heat(canvas, rows, lo, hi, reference, xLabel, yLabel) {
   }
   inner.putImageData(pixels,0,0);
   ctx.drawImage(img,left,top,right-left,bottom-top);
+  if (opts.scale !== undefined) {
+    const y = top + (opts.scale - lo + 0.5) / (hi-lo+1) * (bottom-top);
+    ctx.strokeStyle = 'white'; ctx.setLineDash([4,4]);
+    ctx.beginPath(); ctx.moveTo(left,y); ctx.lineTo(right,y); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  return {left,right,top,bottom};
 }

@@ -97,6 +97,20 @@ export function haar(x, level) {
   return {approximation, details};
 }
 
+// Inverse Haar contributions on the original sample grid. A block average
+// spans 2^level samples; its detail changes sign halfway through the block.
+export function haarBands(x, level) {
+  const {approximation, details} = haar(x, level);
+  const block = 2 ** level;
+  const norm = Math.sqrt(block);
+  const coarse = x.map((_, i) => approximation[Math.floor(i / block)] / norm);
+  const detail = x.map((_, i) => {
+    const sign = i % block < block / 2 ? 1 : -1;
+    return sign * details[level - 1][Math.floor(i / block)] / norm;
+  });
+  return {coarse, detail};
+}
+
 export class Detrending {
   static lineFit(x, fs = rate) {
     const tMean = (x.length - 1) / (2 * fs), yMean = mean(x);
