@@ -14,3 +14,13 @@ This repo provides a pure Python implementation of Continuous and Discrete Wavel
 
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+## Interactive wavelet laboratory · Интерактивная вейвлет-лаборатория
+
+[English](https://d2718281828nis.github.io/Math-Wavelets_fundamentals/) · [Русский](https://d2718281828nis.github.io/Math-Wavelets_fundamentals/?lang=ru)
+
+Compare the Fourier spectrum, Morlet scalogram and Haar detail coefficients of a two-tone burst, a chirp or recorded EEG. Explore scale limits, causal Butterworth filtering, the Hilbert envelope, linear detrending and two-channel FastICA. The EEG excerpt uses four channels from seconds 20–24 of `dataset/EEG_example.edf`, sampled at 128 Hz. The EDF omits physical units, so the plots use arbitrary amplitude units.
+
+Сравните спектр Фурье, скейлограмму Морле и коэффициенты детализации Хаара для двух гармоник, чирпа или записи ЭЭГ. Меняйте границы масштабов, исследуйте полосовой фильтр Баттерворта, огибающую Гильберта, удаление тренда и двухканальный FastICA. Для ЭЭГ используются четыре канала из интервала 20–24 с файла `dataset/EEG_example.edf` с частотой дискретизации 128 Гц. Единицы амплитуды в EDF не указаны.
+
+The static site lives in `docs/`. To run it locally, use `python3 -m http.server 8000 --directory docs` from the repository root and open port 8000 in a browser. For GitHub Pages branch publishing, select `main` and `/docs` in **Settings → Pages**.
