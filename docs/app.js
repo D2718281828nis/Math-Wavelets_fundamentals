@@ -1,4 +1,5 @@
 import {rate, size, signal, spectrum, haar, morletPower, scaleHz, hilbert, butterBandpass, Detrending, fastICA, rms} from './dsp.js';
+import {stackPanel, drawStack} from './stack.js';
 import {lines, heat, colors, waveArt} from './charts.js';
 
 const $ = id => document.getElementById(id);
@@ -10,6 +11,7 @@ const time = () => tr('Time (s)','Время (с)'), amp = () => tr('Amplitude (
 const state = {source:'tone',freq:8,channel:'Fp1-G2',level:3,min:3,max:48,low:5,high:15,order:3,
   mode:'envelope', depth:0.5, drift:0.7, mix:0.55,icaSource:'model'};
 const paths = {
+  stack:'M3 5h5l2-3 3 6 2-3h6 M3 12h18 M3 19h4l2-3 3 5 3-4 2 2h4',
   explore:'M2 12h3l2-7 4 14 3-12 3 7 2-2h3', scales:'M3 8l9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5',
   ica:'M3 5h3c5 0 6 14 11 14h4m-4-3 3 3-3 3 M3 19h3c5 0 6-14 11-14h4m-4-3 3 3-3 3',
   filter:'M3 18h4l3-12h4l3 12h4', hilbert:'M2 13q5-13 10 0t10 0 M2 8q10-10 20 0',
@@ -18,14 +20,16 @@ const paths = {
   wave:'M2 13h3l2-3 2 5 3-12 3 18 2-10 2 2h3'
 };
 const icon = name => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
-const pages = ['explore','scales','ica','filter','hilbert','detrend','theory'];
+const pages = ['explore','stack','scales','ica','filter','hilbert','detrend','theory'];
 function page() {const name=location.hash.slice(1);return pages.includes(name)?name:'explore';}
 function names() {return {
+  stack:tr('Synchronized plots','Синхронные графики'),
   explore:tr('Transform explorer','Обзор преобразований'), scales:tr('Wavelet scales','Масштабы вейвлета'),
   ica:tr('Independent components','Независимые компоненты'),filter:tr('Band-pass filter','Полосовой фильтр'),
   hilbert:tr('Hilbert envelope','Огибающая Гильберта'),detrend:tr('Detrending','Удаление тренда'),theory:tr('Theory notes','Теория')
 };}
 function subtitles() {return {
+  stack:tr('Follow a signal through the Morlet scalogram and Haar decomposition on one time axis.', 'Проследите сигнал на скейлограмме Морле и в разложении Хаара на общей оси времени.'),
   explore:tr('Explore one signal in time, frequency and wavelet space.','Исследуйте один сигнал во времени, по частотам и по масштабам.'),
   scales:tr('Change the scale interval and follow the same event across both scalograms.','Меняйте диапазон масштабов и сравнивайте одно событие на двух скейлограммах.'),
   ica:tr('Separate two observed channels into statistically independent components.','Разложите два наблюдаемых канала на статистически независимые компоненты.'),
@@ -34,6 +38,7 @@ function subtitles() {return {
   detrend:tr('Fit a straight line to a drifting signal and inspect the residual.','Подберите прямую к сигналу с дрейфом и исследуйте остаток.'),
   theory:tr('Connect each mathematical operation to an observation you can test.','Свяжите каждую математическую операцию с наблюдением, которое можно проверить.')
 };}
+let sourceChosen=false;
 let eeg, eegError=false, cachedKey='', cachedPower, cachedPeak;
 const unit = k => ({freq:hz(),low:hz(),high:hz(),mix:'',min:'',max:'',level:'',order:'',drift:'',depth:''})[k];
 function slider(key,label,min,max,step=1) {
@@ -58,7 +63,7 @@ function legend(labels) {
 }
 function heatLegend() {return '<div class="legend">'+tr('Relative power','Относительная мощность')+' <span>−36 <i class="barlegend"></i> 0 '+tr('dB','дБ')+'</span></div>';}
 function overview() {
-  return source()+card('input',tr('Input waveform','Исходный сигнал'),tr('Amplitude over the four-second analysis window.','Амплитуда сигнала в четырёхсекундном окне.'),{tag:tr('TIME DOMAIN','ВРЕМЯ'),height:'compact'})+
+  return source()+card('input',tr('Input waveform','Исходный сигнал'),tr('Amplitude over the four-second analysis window.','Амплитуда сигнала в четырёхсекундном окне.'),{tag:tr('TIME DOMAIN','ВРЕМЯ'),height:'compact',foot:'<a class="stack-link" href="#stack">'+icon('stack')+tr('Open synchronized plots','Открыть синхронные графики')+' →</a>'})+
     '<div class="grid">'+card('cwt',tr('Continuous wavelet transform','Непрерывное вейвлет-преобразование'),tr('Morlet power across time and scale. Brighter regions carry more energy.','Мощность вейвлета Морле по времени и масштабу. Светлые области соответствуют большей энергии.'),{grid:true,tag:'CWT',icon:'scales',foot:heatLegend()})+
     card('fft',tr('Fourier spectrum','Спектр Фурье'),tr('Single-sided amplitude spectrum of the entire window.','Односторонний амплитудный спектр всего окна.'),{grid:true,tag:'FFT',icon:'spectrum',foot:readout('peak')})+'</div>'+
     card('dwt',tr('Discrete wavelet transform','Дискретное вейвлет-преобразование'),tr('Inspect Haar detail coefficients at one level. Each point summarizes a non-overlapping block of samples.','Изучите коэффициенты детализации Хаара на одном уровне. Каждый отсчёт соответствует отдельному блоку сигнала.'),{tag:'DWT',icon:'scales',controls:slider('level',tr('Detail level','Уровень детализации'),1,6),foot:readout('band')})+
@@ -102,16 +107,17 @@ function theory() {
   ];
   return '<div class="theory">'+notes.map(([key,title,desc,eq])=>'<article class="card"><h3>'+title+'</h3><p>'+desc+'</p><code class="formula">'+eq+'</code><p><a href="#'+key+'">'+tr('Open experiment','К эксперименту')+' →</a></p></article>').join('')+'</div>';
 }
-const views={explore:overview, scales:scaleView, ica:icaView,filter:filterView,hilbert:hilbertView,detrend:detrendView,theory};
+const views={explore:overview, stack:()=>source()+stackPanel(tr,state.source==='eeg'), scales:scaleView, ica:icaView,filter:filterView,hilbert:hilbertView,detrend:detrendView,theory};
 function navigation() {
   const titles=names();
-  const groups=[[tr('Analysis','Анализ'),['explore','scales','ica']],[tr('Signal processing','Обработка сигналов'),['filter','hilbert','detrend']],[tr('Reference','Справка'),['theory']]];
+  const groups=[[tr('Analysis','Анализ'),['explore','stack','scales','ica']],[tr('Signal processing','Обработка сигналов'),['filter','hilbert','detrend']],[tr('Reference','Справка'),['theory']]];
   $('navigation').innerHTML=groups.map(([group,keys])=>'<h2>'+group+'</h2>'+keys.map(k=>'<a class="navlink" href="#'+k+'" '+(page()===k?'aria-current="page"':'')+'>'+icon(k)+titles[k]+'</a>').join('')).join('');
   $('notebook').innerHTML=icon('file')+tr('Source notebook','Исходный ноутбук')+' ↗';
   $('toplabel').textContent=tr('Signal processing laboratory','Лаборатория обработки сигналов');
   $('en').setAttribute('aria-pressed',lang==='en');$('ru').setAttribute('aria-pressed',lang==='ru');
 }
 function render() {
+  if (page()==='stack' && !sourceChosen && eeg) {state.source='eeg'; sourceChosen=true;}
   document.documentElement.lang=lang;navigation();
   const k=page();document.title=names()[k]+' · Wavelet Lab';
   $('main').innerHTML='<header class="hero"><canvas aria-hidden="true" id="art"></canvas><p class="eyebrow">'+tr('Wavelet laboratory','Вейвлет-лаборатория')+'</p><h1>'+names()[k]+'</h1><p>'+subtitles()[k]+'</p></header>'+
@@ -157,6 +163,11 @@ function draw() {
   const specPlot=(id,series)=>lines($(id),series,rate/2,tr('Frequency (Hz)','Частота (Гц)'),amp(),{positive:true,includeEndpoint:true,fill:true});
   const heatPlot=(id,lo,hi)=>heat($(id),power(x),lo,hi,cachedPeak,time(),tr('Scale','Масштаб'));
   switch(k) {
+    case 'stack': {
+      const rows = power(x);
+      drawStack($('stack-panel'), x, rows, cachedPeak, state.source === 'eeg' ? eeg : null, state.channel, tr);
+      break;
+    }
     case 'explore': {
       lines($('input'),[x],4,time(),amp());heatPlot('cwt',2,48);
       const amps=spectrum(x);specPlot('fft',[amps]);
@@ -188,8 +199,10 @@ function draw() {
   }
 }
 $('main').addEventListener('click',event=>{
+  if (event.target.closest('.stack-link')) sourceChosen=true;
   const button=event.target.closest('button[data-key]');
-  if(button) {state[button.dataset.key]=button.dataset.option;render();
+  if(button) {if (button.dataset.key==='source') sourceChosen=true;
+    state[button.dataset.key]=button.dataset.option;render();
     document.querySelector('button[data-key="'+button.dataset.key+'"][aria-pressed="true"]').focus({preventScroll:true});}
 });
 $('main').addEventListener('change',event=>{if(event.target.id==='channel'){state.channel=event.target.value;draw();}});
@@ -198,6 +211,7 @@ function requestDraw(){cancelAnimationFrame(nextFrame);nextFrame=requestAnimatio
 $('main').addEventListener('input',event=>{
   const key=event.target.dataset.value;
   if(!key)return;
+  if (key==='freq') sourceChosen=true;
   state[key]=Number(event.target.value);
   document.querySelector('[data-output="'+key+'"]').value=state[key]+' '+unit(key);
   for(const [a,b] of [['min','max'],['low','high']]){

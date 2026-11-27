@@ -23,4 +23,8 @@ Compare the Fourier spectrum, Morlet scalogram and Haar detail coefficients of a
 
 Сравните спектр Фурье, скейлограмму Морле и коэффициенты детализации Хаара для двух гармоник, чирпа или записи ЭЭГ. Меняйте границы масштабов, исследуйте полосовой фильтр Баттерворта, огибающую Гильберта, удаление тренда и двухканальный FastICA. Для ЭЭГ используются четыре канала из интервала 20–24 с файла `dataset/EEG_example.edf` с частотой дискретизации 128 Гц. Единицы амплитуды в EDF не указаны.
 
+[Synchronized plots](https://d2718281828nis.github.io/Math-Wavelets_fundamentals/#stack) stack the recorded EEG, Morlet scalogram, power at a chosen scale, and reconstructed Haar detail and approximation. Scrub a single time cursor, change the window between 1, 2 and 4 seconds, or show the other three EEG channels for comparison.
+
+[Синхронные графики](https://d2718281828nis.github.io/Math-Wavelets_fundamentals/?lang=ru#stack) показывают друг под другом запись ЭЭГ, скейлограмму Морле, мощность на выбранном масштабе, деталь и аппроксимацию Хаара. Перемещайте общий курсор, выбирайте окно в 1, 2 или 4 секунды и сравнивайте сигналы всех четырёх каналов ЭЭГ.
+
 The static site lives in `docs/`. To run it locally, use `python3 -m http.server 8000 --directory docs` from the repository root and open port 8000 in a browser. For GitHub Pages branch publishing, select `main` and `/docs` in **Settings → Pages**.
