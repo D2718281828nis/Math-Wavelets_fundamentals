@@ -1,30 +1,80 @@
-# Wavelets for Python
-
-This repo provides a pure Python implementation of Continuous and Discrete Wavelet Transforms. It is engineered for simplicity and seamless integration with the scientific Python ecosystem, including NumPy, SciPy, and Matplotlib. The library is intended for use in signal processing, time-frequency analysis, and data compression applications where wavelet transforms are a fundamental analytical tool.
-
-## Features
-
-*   **Continuous Wavelet Transform (CWT)**: Implementation of the CWT for multi-resolution signal analysis, providing a time-frequency representation of non-stationary signals.
-*   **Inverse Continuous Wavelet Transform (ICWT)**: Methodology for signal reconstruction from CWT coefficients.
-*   **Discrete Wavelet Transform (DWT)**: Efficient decomposition of signals into approximation and detail coefficients for multi-resolution analysis and data sub-band coding.
-*   **Inverse Discrete Wavelet Transform (IDWT)**: Perfect reconstruction of signals from their DWT coefficients.
-*   **Implemented Mother Wavelets**: Includes a selection of classical mother wavelets, such as Morlet, Ricker (Mexican Hat), Paul, and Gaussian derivatives.
-*   **Scientific Computing Compatibility**: Designed to operate directly on NumPy arrays and integrate smoothly with other scientific libraries.
-
-
+# Math / Wavelets Fundamentals
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-## Interactive wavelet laboratory · Интерактивная вейвлет-лаборатория
+Учебный репозиторий по цифровой обработке сигналов: ноутбуки Python, исходные данные и двуязычная интерактивная лаборатория. Рассматриваются дискретное преобразование Фурье (DFT/FFT), непрерывное и дискретное вейвлет-преобразования (CWT/DWT), F-transform и нечёткие вейвлеты, фильтрация, преобразование Гильберта, удаление тренда и FastICA.
 
-[English](https://d2718281828nis.github.io/Math-Wavelets_fundamentals/) · [Русский](https://d2718281828nis.github.io/Math-Wavelets_fundamentals/?lang=ru)
+This is an educational repository of Python notebooks, sample datasets and a bilingual browser laboratory. It is not a packaged Python library. The site explains and visualizes DFT, CWT, DWT, fuzzy transforms and related signal-processing methods.
 
-Compare the Fourier spectrum, Morlet scalogram and Haar detail coefficients of a two-tone burst, a chirp or recorded EEG. Explore scale limits, causal Butterworth filtering, the Hilbert envelope, linear detrending and two-channel FastICA. The EEG excerpt uses four channels from seconds 20–24 of `dataset/EEG_example.edf`, sampled at 128 Hz. The EDF omits physical units, so the plots use arbitrary amplitude units.
+## Интерактивная лаборатория
 
-Сравните спектр Фурье, скейлограмму Морле и коэффициенты детализации Хаара для двух гармоник, чирпа или записи ЭЭГ. Меняйте границы масштабов, исследуйте полосовой фильтр Баттерворта, огибающую Гильберта, удаление тренда и двухканальный FastICA. Для ЭЭГ используются четыре канала из интервала 20–24 с файла `dataset/EEG_example.edf` с частотой дискретизации 128 Гц. Единицы амплитуды в EDF не указаны.
+**[Открыть на русском](https://d2718281828nis.github.io/Math-Wavelets_fundamentals/?lang=ru)** · **[Open in English](https://d2718281828nis.github.io/Math-Wavelets_fundamentals/)**
 
-[Synchronized plots](https://d2718281828nis.github.io/Math-Wavelets_fundamentals/#stack) stack the recorded EEG, scalogram, power at a chosen scale, and reconstructed DWT detail and approximation. Select the CWT mother (Morlet, Mexican hat, or first Gaussian derivative) and the DWT mother (Haar, Daubechies 4, or Symlet 4) independently. Scrub a single time cursor, change the window between 1, 2 and 4 seconds, or show the other three EEG channels for comparison.
+Основные разделы:
 
-[Синхронные графики](https://d2718281828nis.github.io/Math-Wavelets_fundamentals/?lang=ru#stack) показывают друг под другом запись ЭЭГ, скейлограмму, мощность на выбранном масштабе, деталь и аппроксимацию DWT. Материнские вейвлеты выбираются независимо для CWT (Морле, мексиканская шляпа, первая производная гауссианы) и DWT (Хаар, Добеши 4, симлет 4). Перемещайте общий курсор, выбирайте окно в 1, 2 или 4 секунды и сравнивайте сигналы всех четырёх каналов ЭЭГ.
+- **Обзор преобразований:** сигнал, односторонний спектр Фурье, скейлограмма Морле и коэффициенты Хаара.
+- **[Дискретное преобразование Фурье](https://d2718281828nis.github.io/Math-Wavelets_fundamentals/?lang=ru#dft):** две синусоиды, спектральная утечка и прямоугольный импульс; амплитудный, фазовый и комплексный спектры; прямоугольное окно и окно Ханна; проверка обратного DFT и равенства Парсеваля.
+- **Синхронные графики:** ЭЭГ, CWT, мощность на выбранном масштабе и восстановленные полосы DWT на общей оси времени. Доступны Morlet, Mexican hat, Gaussian derivative, Haar, Daubechies 4 и Symlet 4.
+- **Масштабы вейвлета:** сравнение полной и выбранной областей скейлограммы.
+- **[Нечёткие вейвлеты и F-transform](https://d2718281828nis.github.io/Math-Wavelets_fundamentals/?lang=ru#fuzzy):** треугольное и гауссово разбиения единицы, локальные коэффициенты, тонкая и грубая аппроксимации, разность разрешений и ошибка восстановления.
+- **Обработка сигналов:** причинный полосовой фильтр Баттерворта, аналитический сигнал и огибающая Гильберта, линейное удаление тренда, двухканальный FastICA.
+- **[Теория и источники](https://d2718281828nis.github.io/Math-Wavelets_fundamentals/?lang=ru#theory):** определения и формулы LaTeX, ограничения численных реализаций, ссылки на учебники и научные статьи.
 
-The static site lives in `docs/`. To run it locally, use `python3 -m http.server 8000 --directory docs` from the repository root and open port 8000 in a browser. For GitHub Pages branch publishing, select `main` and `/docs` in **Settings → Pages**.
+В демонстрации ЭЭГ используются четыре канала из интервала 20–24 с файла `dataset/EEG_example.edf`, частота дискретизации — 128 Гц. В исходном EDF не указаны физические единицы, поэтому амплитуда показана в условных единицах.
+
+> Раздел нечётких вейвлетов воспроизводит прямой и обратный F-transform из ноутбука. Разность двух аппроксимаций иллюстрирует многомасштабный анализ, но не является полным ортогональным банком фильтров Beg–Aamir; это различие отдельно описано в теории на сайте.
+
+## Теоретический справочник
+
+Раздел теории в `docs/theory.js` связывает формулы с экспериментами:
+
+1. DFT и обратное DFT, частотная сетка, нормировка одностороннего спектра, равенство Парсеваля, спектральная утечка и когерентное усиление окна.
+2. CWT, масштаб и сдвиг, условие допустимости вейвлета, скейлограмма и псевдочастота.
+3. Алгоритм Малла, анализ и синтез через банк фильтров, коэффициенты Хаара и граничные условия.
+4. Нечёткое разбиение единицы, прямой и обратный F-transform, переход к нечётким вейвлетам Beg–Aamir.
+5. Фильтр Баттерворта, преобразование Гильберта, линейный тренд и предположения ICA.
+
+Библиография включает Cooley–Tukey, Harris, Daubechies, Mallat, Torrence–Compo, Perfilieva, Beg–Aamir, Hyvärinen–Oja и Frazier. Ссылки ведут на DOI, страницы издателей или материалы репозитория.
+
+## Структура репозитория
+
+```text
+.
+├── docs/                         # статический сайт без сборки
+│   ├── index.html                # HTML-оболочка и подключение MathJax
+│   ├── app.js                    # навигация, EN/RU, состояние и эксперименты
+│   ├── dsp.js                    # FFT/DFT, CWT, DWT, F-transform, фильтры, ICA
+│   ├── charts.js                 # Canvas: линии, дискретные бины, тепловые карты
+│   ├── stack.js                  # синхронные графики и общий курсор
+│   ├── theory.js                 # LaTeX-формулы и библиография
+│   ├── style.css                 # адаптивное оформление
+│   └── eeg.json                  # небольшой подготовленный фрагмент ЭЭГ
+├── dataset/                      # EDF, CSV с акустическими данными и USD/RUB
+├── DFT_and_CFT.ipynb             # сравнение непрерывного и дискретного Фурье
+├── example DFT discrete Fourier transform.ipynb
+├── example DWT discrete wavelet transform.ipynb
+├── example Fuzzy wavelet.ipynb   # треугольный и гауссов F-transform
+├── wavelets-CWT-DWT-for-EEG-ECG.ipynb
+├── wavelet-intro.html            # отдельная лекция-презентация на русском
+└── fuzzywavelet.pdf              # I. Beg, K. M. Aamir, “Fuzzy Wavelets”
+```
+
+Файл `wavelets CWT DWT for EEG ECG.ipynb` сохранён как исходный вариант ноутбука CWT/DWT; основная ссылка сайта ведёт на версию `wavelets-CWT-DWT-for-EEG-ECG.ipynb`.
+
+## Локальный запуск сайта
+
+Нужен только Python 3 для локального HTTP-сервера; npm и сборка не требуются.
+
+```bash
+python3 -m http.server 8000 --directory docs
+```
+
+Откройте <http://localhost:8000/?lang=ru>. Не открывайте `index.html` через `file://`: ES-модули и загрузка `eeg.json` требуют HTTP. Для отображения LaTeX используется MathJax с CDN, поэтому при первом обращении к формулам нужен доступ к сети; расчёты и графики работают локально.
+
+Для публикации через GitHub Pages выберите ветку `main` и каталог `/docs` в **Settings → Pages**.
+
+## Ноутбуки и данные
+
+Ноутбуки рассчитаны на научный стек Python. Конкретный набор зависимостей зависит от файла: базовые примеры используют NumPy, SciPy, Matplotlib и PyWavelets; ноутбук ЭЭГ/ЭКГ дополнительно импортирует MNE, pyEDFlib, scikit-learn и другие библиотеки, перечисленные в его ячейках.
+
+Файлы данных не скачиваются браузерной лабораторией напрямую. Для быстрой загрузки сайта фрагмент ЭЭГ уже подготовлен в `docs/eeg.json`; большие EDF и CSV остаются исходными материалами для исследований в ноутбуках.

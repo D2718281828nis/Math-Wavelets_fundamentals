@@ -75,6 +75,22 @@ export function lines(canvas, series, xEnd, xlabel, ylabel, opts={}) {
   return {left,right,top,bottom};
 }
 
+export function stems(canvas, data, xEnd, xLabel, yLabel, opts = {}) {
+  const max = Math.max(...data.map(Math.abs), 1e-8) * 1.12;
+  const {ctx,left,right,bottom,yy} = frame(canvas,xEnd,opts.positive ? 0 : -max,max,xLabel,yLabel,true,opts);
+  const zero = yy(0);
+  const count = opts.includeEndpoint ? data.length - 1 : data.length;
+  ctx.strokeStyle = (opts.colors || colors)[0];
+  ctx.fillStyle = ctx.strokeStyle;
+  ctx.lineWidth = 1;
+  data.forEach((value, i) => {
+    const x = left + i / count * (right - left), y = yy(value);
+    ctx.beginPath();ctx.moveTo(x,zero);ctx.lineTo(x,y);ctx.stroke();
+    ctx.beginPath();ctx.arc(x,y,1.7,0,2*Math.PI);ctx.fill();
+  });
+  return {left,right,bottom};
+}
+
 const palette = [[33,30,69],[56,79,152],[25,140,155],[122,203,154],[250,231,154]];
 export function heat(canvas, rows, lo, hi, reference, xLabel, yLabel, opts = {}) {
   const {ctx,left,right,top,bottom} = frame(canvas,opts.duration ?? 4,hi,lo,xLabel,yLabel,false,opts);

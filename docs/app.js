@@ -1,6 +1,7 @@
-import {rate, size, signal, spectrum, haar, cwtPower, scaleHz, hilbert, butterBandpass, Detrending, fastICA, rms} from './dsp.js';
+import {rate, size, signal, spectrum, dft, dftExample, inverseDFT, fuzzySignal, fuzzyAnalysis, haar, cwtPower, scaleHz, hilbert, butterBandpass, Detrending, fastICA, rms} from './dsp.js';
 import {stackPanel, drawStack} from './stack.js';
-import {lines, heat, colors, waveArt} from './charts.js';
+import {lines, stems, heat, colors, waveArt} from './charts.js';
+import {theoryPage} from './theory.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -9,7 +10,9 @@ const tr = (en,ru) => lang === 'ru' ? ru : en;
 const hz = () => tr('Hz','Гц'), sec = () => tr('s','с');
 const time = () => tr('Time (s)','Время (с)'), amp = () => tr('Amplitude (a.u.)','Амплитуда (усл. ед.)');
 const state = {source:'tone',freq:8,channel:'Fp1-G2',level:3,min:3,max:48,low:5,high:15,order:3,
-  mode:'envelope', depth:0.5, drift:0.7, mix:0.55,icaSource:'model'};
+  mode:'envelope', depth:0.5, drift:0.7, mix:0.55,icaSource:'model',
+  dftExample:'tones',dftFreq1:8,dftFreq2:24,dftN:512,dftWindow:'rectangular',
+  fuzzyBasis:'triangular',fuzzyNodes:32,fuzzyNoise:0.1};
 const paths = {
   stack:'M3 5h5l2-3 3 6 2-3h6 M3 12h18 M3 19h4l2-3 3 5 3-4 2 2h4',
   explore:'M2 12h3l2-7 4 14 3-12 3 7 2-2h3', scales:'M3 8l9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5',
@@ -19,28 +22,32 @@ const paths = {
   spectrum:'M3 19v-3m4 3v-7m4 7V4m4 15V9m4 10v-5', file:'M5 3h10l4 4v14H5z M14 3v6h5 M8 13h7 M8 16h5',
   wave:'M2 13h3l2-3 2 5 3-12 3 18 2-10 2 2h3'
 };
-const icon = name => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
-const pages = ['explore','stack','scales','ica','filter','hilbert','detrend','theory'];
+const icon = name => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+(paths[name]||paths.wave)+'"/></svg>';
+const pages = ['explore','dft','stack','scales','fuzzy','ica','filter','hilbert','detrend','theory'];
 function page() {const name=location.hash.slice(1);return pages.includes(name)?name:'explore';}
 function names() {return {
   stack:tr('Synchronized plots','Синхронные графики'),
   explore:tr('Transform explorer','Обзор преобразований'), scales:tr('Wavelet scales','Масштабы вейвлета'),
+  dft:tr('Discrete Fourier transform','Дискретное преобразование Фурье'),
+  fuzzy:tr('Fuzzy wavelets','Нечёткие вейвлеты'),
   ica:tr('Independent components','Независимые компоненты'),filter:tr('Band-pass filter','Полосовой фильтр'),
-  hilbert:tr('Hilbert envelope','Огибающая Гильберта'),detrend:tr('Detrending','Удаление тренда'),theory:tr('Theory notes','Теория')
+  hilbert:tr('Hilbert envelope','Огибающая Гильберта'),detrend:tr('Detrending','Удаление тренда'),theory:tr('Theory and sources','Теория и источники')
 };}
 function subtitles() {return {
   stack:tr('Follow a signal through the scalogram and discrete wavelet decomposition on one time axis.', 'Проследите сигнал на скейлограмме и в дискретном вейвлет-разложении на общей оси времени.'),
   explore:tr('Explore one signal in time, frequency and wavelet space.','Исследуйте один сигнал во времени, по частотам и по масштабам.'),
+  dft:tr('Compare coherent tones, spectral leakage and a rectangular pulse; inspect amplitude, phase and complex coefficients.', 'Сравните когерентные гармоники, спектральную утечку и прямоугольный импульс; изучите амплитуду, фазу и комплексные коэффициенты.'),
+  fuzzy:tr('Build a fuzzy partition, compute local coefficients and compare two approximation resolutions.', 'Постройте нечёткое разбиение, вычислите локальные коэффициенты и сравните два разрешения аппроксимации.'),
   scales:tr('Change the scale interval and follow the same event across both scalograms.','Меняйте диапазон масштабов и сравнивайте одно событие на двух скейлограммах.'),
   ica:tr('Separate two observed channels into statistically independent components.','Разложите два наблюдаемых канала на статистически независимые компоненты.'),
   filter:tr('Isolate a frequency band with the causal Butterworth filter from the notebook.','Выделите частотную полосу причинным фильтром Баттерворта из ноутбука.'),
   hilbert:tr('Build the analytic signal and trace its instantaneous amplitude.','Постройте аналитический сигнал и проследите за изменением его мгновенной амплитуды.'),
   detrend:tr('Fit a straight line to a drifting signal and inspect the residual.','Подберите прямую к сигналу с дрейфом и исследуйте остаток.'),
-  theory:tr('Connect each mathematical operation to an observation you can test.','Свяжите каждую математическую операцию с наблюдением, которое можно проверить.')
+  theory:tr('Definitions, formulas, implementation limits and primary literature for every experiment.','Определения, формулы, ограничения реализации и первоисточники для каждого эксперимента.')
 };}
 let sourceChosen=false;
 let eeg, eegError=false, cachedKey='', cachedPower, cachedPeak;
-const unit = k => ({freq:hz(),low:hz(),high:hz(),mix:'',min:'',max:'',level:'',order:'',drift:'',depth:''})[k];
+const unit = k => ({freq:hz(),dftFreq1:hz(),dftFreq2:hz(),low:hz(),high:hz(),mix:'',min:'',max:'',level:'',order:'',drift:'',depth:'',fuzzyNodes:'',fuzzyNoise:''})[k];
 function slider(key,label,min,max,step=1) {
   return '<label class="control">'+label+' <input type="range" data-value="'+key+'" aria-label="'+label+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+state[key]+'"><output data-output="'+key+'">'+state[key]+' '+unit(key)+'</output></label>';
 }
@@ -95,24 +102,38 @@ function icaView() {
     (model?card('originals',tr('Known source waveforms','Исходные сигналы'),tr('Compare the estimated components with the two signals before mixing. ICA may reverse sign or exchange their order.','Сравните оценки с двумя сигналами до смешивания. ICA может менять знак и порядок компонент.'),{foot:legend([tr('Sinusoid','Синусоида'),tr('Pulse train','Импульсы')])}):'')+
     instruction(model?tr('Increase the mixing gain and compare source recovery with the changing sensor traces.','Увеличьте коэффициент смешивания и сравните восстановление источников при изменении сигналов датчиков.'):tr('Interpret the estimated EEG components as statistical patterns. Their physiological origins are unknown.','Интерпретируйте оценки для ЭЭГ как статистические компоненты. Их физиологические источники неизвестны.'));
 }
-function theory() {
-  const notes=[
-    ['explore',tr('Fourier spectrum','Спектр Фурье'),tr('A Fourier coefficient measures how closely the entire window matches a sinusoid. A 4 s window gives frequency bins spaced by 0.25 Hz. Moving a burst in time can leave its amplitude spectrum almost unchanged.','Коэффициент Фурье измеряет сходство всего окна с синусоидой. Окно 4 с даёт шаг частоты 0,25 Гц. При сдвиге всплеска по времени амплитудный спектр может почти не измениться.'),'X[k] = Σ x[n] exp(−2πikn/N)'],
-    ['scales','CWT',tr('The continuous wavelet transform slides a scaled template along the signal. This lab samples a real Morlet wavelet at integer scales. A larger scale stretches the template and lowers its center frequency. Zero extension makes the edges less reliable, especially at large scales.','Непрерывное вейвлет-преобразование сдвигает масштабированный шаблон вдоль сигнала. Здесь используется вещественный вейвлет Морле на целых масштабах. Большой масштаб растягивает шаблон и снижает центральную частоту. Дополнение нулями влияет на края, особенно на больших масштабах.'),'f ≈ 5 fₛ / (2πa)'],
-    ['explore','DWT',tr('The Haar transform takes normalized sums and differences of neighboring samples and repeats the operation on the sums. Each successive detail level halves the number of coefficients. Its frequency bands are approximate because Haar filters overlap.','Преобразование Хаара вычисляет нормированные суммы и разности соседних отсчётов и повторяет операцию для сумм. На каждом уровне число коэффициентов детализации уменьшается вдвое. Частотные полосы приблизительны из-за перекрытия фильтров Хаара.'),'d[k] = (x[2k] − x[2k+1]) / √2'],
-    ['filter','Butterworth',tr('The notebook’s butter_bandpass_filter uses a causal IIR filter. Cutoffs define the half-power points. Increasing the order sharpens the transition and changes the delay. Starting the filter at zero introduces a transient.','Функция butter_bandpass_filter из ноутбука применяет причинный БИХ-фильтр. На границах полосы мощность падает вдвое. Рост порядка делает переход круче и меняет задержку. Нулевое начальное состояние даёт переходный процесс.'),'0 < fₗ < fₕ < fₛ / 2'],
-    ['hilbert',tr('Hilbert transform','Преобразование Гильберта'),tr('my_func_hilbert removes negative frequencies and doubles positive ones, preserving DC and Nyquist. The imaginary part is the quadrature signal. The magnitude gives an amplitude envelope, easiest to interpret for a narrowband carrier.','my_func_hilbert удаляет отрицательные частоты и удваивает положительные, сохраняя постоянную составляющую и частоту Найквиста. Мнимая часть — квадратурный сигнал. Модуль даёт огибающую, которую проще всего интерпретировать для узкополосной несущей.'),'z(t) = x(t) + iH{x(t)}'],
-    ['detrend',tr('Linear detrending','Удаление линейного тренда'),tr('Detrending.line_fit estimates the line that minimizes squared residuals. Subtracting this line leaves a residual with zero mean and zero linear slope. Slow physiological changes may also contribute to the fit.','Detrending.line_fit подбирает прямую, минимизируя сумму квадратов остатков. После вычитания среднее и линейный наклон остатка равны нулю. Медленные физиологические изменения тоже могут влиять на оценку.'),'r(t) = x(t) − (mt + b)'],
-    ['ica','ICA',tr('ICA models simultaneous measurements as linear mixtures of independent sources. After whitening, FastICA searches for non-Gaussian projections. Blind recovery leaves sign, scale and component order undetermined. Two observed channels give at most two components.','ICA моделирует наблюдения как линейные смеси независимых источников. После отбеливания FastICA ищет негауссовы проекции. При слепом разделении знак, масштаб и порядок компонент неоднозначны. Из двух каналов можно получить не более двух компонент.'),'X = AS,   Ŝ = W(X − μ)']
-  ];
-  return '<div class="theory">'+notes.map(([key,title,desc,eq])=>'<article class="card"><h3>'+title+'</h3><p>'+desc+'</p><code class="formula">'+eq+'</code><p><a href="#'+key+'">'+tr('Open experiment','К эксперименту')+' →</a></p></article>').join('')+'</div>';
+function dftView() {
+  const tones=state.dftExample==='tones';
+  const settings=buttons('dftN',[[64,'64'],[128,'128'],[256,'256'],[512,'512']])+
+    buttons('dftWindow',[['rectangular',tr('Rectangular window','Прямоугольное окно')],['hann',tr('Hann window','Окно Ханна')]])+
+    (tones?slider('dftFreq1',tr('First frequency','Первая частота'),1,32)+slider('dftFreq2',tr('Second frequency','Вторая частота'),2,60):'');
+  const examples=[['tones',tr('Two sinusoids','Две синусоиды')],['leakage',tr('Spectral leakage','Спектральная утечка')],['pulse',tr('Rectangular pulse','Прямоугольный импульс')]];
+  return '<section class="card source"><h2>'+tr('Example','Пример')+'</h2>'+buttons('dftExample',examples)+'<span class="metrics">'+state.dftN+' '+tr('samples','отсчётов')+' · '+rate+' '+hz()+'</span><div class="controls">'+settings+'</div></section>'+
+    '<div class="grid">'+card('dft-input',tr('Sampled signal','Дискретный сигнал'),tr('The Hann-windowed sequence is shown alongside the input when selected.','При выборе окна Ханна рядом показана взвешенная последовательность.'),{grid:true,tag:'N = '+state.dftN,foot:legend(state.dftWindow==='hann'?[tr('Input','Вход'),tr('Windowed','С окном')]:[tr('Input','Вход')])})+
+    card('dft-amplitude',tr('One-sided amplitude spectrum','Односторонний амплитудный спектр'),tr('Each stem is one DFT bin. Interior amplitudes are doubled and corrected for the window’s coherent gain.','Каждая линия — один бин DFT. Внутренние амплитуды удвоены и скорректированы на когерентное усиление окна.'),{grid:true,icon:'spectrum',tag:'DFT / FFT',foot:readout('dftPeak')})+'</div>'+
+    '<div class="grid">'+card('dft-phase',tr('Phase spectrum','Фазовый спектр'),tr('Argument of each positive-frequency coefficient; negligible bins are set to zero for readability.','Аргумент коэффициентов положительных частот; для читаемости пренебрежимо малые бины обнулены.'),{grid:true,icon:'spectrum'})+
+    card('dft-complex',tr('Real and imaginary parts','Вещественная и мнимая части'),tr('The complex coefficients retain phase information that an amplitude-only plot discards.','Комплексные коэффициенты сохраняют фазу, которую теряет график одной амплитуды.'),{grid:true,foot:legend(['Re X[k]','Im X[k]'])})+'</div>'+
+    '<div class="exercise"><strong>'+tr('Numerical check.','Численная проверка.')+'</strong> <span id="dftStats"></span></div>'+
+    instruction(tr('Select spectral leakage, then switch between rectangular and Hann windows. Compare sidelobes with the width of the main peak.','Выберите спектральную утечку и переключайте прямоугольное окно и окно Ханна. Сравните боковые лепестки и ширину главного пика.'));
 }
-const views={explore:overview, stack:()=>source()+stackPanel(tr,state.source==='eeg'), scales:scaleView, ica:icaView,filter:filterView,hilbert:hilbertView,detrend:detrendView,theory};
+function fuzzyView() {
+  const settings=buttons('fuzzyBasis',[['triangular',tr('Triangular','Треугольные')],['gaussian',tr('Gaussian','Гауссовы')]])+
+    slider('fuzzyNodes',tr('Fine nodes','Узлы тонкой сетки'),8,64)+slider('fuzzyNoise',tr('Noise level','Уровень шума'),0,.5,.05);
+  return '<section class="card source"><h2>'+tr('Fuzzy partition','Нечёткое разбиение')+'</h2><span class="metrics">512 '+tr('samples','отсчётов')+' · 0–2 '+sec()+'</span><div class="controls">'+settings+'</div></section>'+
+    card('fuzzy-approx',tr('Direct and inverse F-transform','Прямое и обратное F-преобразование'),tr('The signal combines 3 Hz and a 6 Hz component after one second. Fine and coarse approximations use M and approximately M/2 nodes.','Сигнал содержит 3 Гц и компоненту 6 Гц после первой секунды. Тонкая и грубая аппроксимации используют M и примерно M/2 узлов.'),{tag:'F-transform',foot:legend([tr('Input with reproducible noise','Вход с воспроизводимым шумом'),tr('Fine reconstruction','Тонкая аппроксимация'),tr('Coarse reconstruction','Грубая аппроксимация')])+readout('fuzzyStats')})+
+    '<div class="grid">'+card('fuzzy-basis',tr('Normalized basic functions','Нормированные базисные функции'),tr('Five evenly spaced members of the partition. At every sample, all basis functions sum to one up to numerical precision.','Пять равномерно выбранных функций разбиения. В каждом отсчёте сумма всех базисных функций равна единице с численной точностью.'),{grid:true,foot:readout('fuzzyPartition')})+
+    card('fuzzy-coefficients',tr('Fuzzy coefficients','Нечёткие коэффициенты'),tr('Each coefficient is a weighted local average of the signal around its node.','Каждый коэффициент — взвешенное локальное среднее сигнала около своего узла.'),{grid:true,tag:'G[k]'})+'</div>'+
+    card('fuzzy-detail',tr('Detail between two resolutions','Деталь между двумя разрешениями'),tr('Fine approximation minus coarse approximation. This is a multiresolution illustration, not the full orthogonal fuzzy-wavelet filter bank from Beg–Aamir.','Тонкая аппроксимация минус грубая. Это иллюстрация многомасштабного анализа, а не полный ортогональный банк нечётких вейвлет-фильтров Бега–Аамира.'),{foot:'<a class="stack-link" href="#theory">'+tr('Read the distinction in the theory section','Подробнее о различии в теории')+' →</a>'})+
+    instruction(tr('Reduce the node count and observe smoothing near the 6 Hz transition. Then compare triangular and Gaussian partitions at zero noise.','Уменьшите число узлов и проследите сглаживание около перехода на 6 Гц. Затем сравните треугольное и гауссово разбиения без шума.'));
+}
+const views={explore:overview,dft:dftView,stack:()=>source()+stackPanel(tr,state.source==='eeg'),scales:scaleView,fuzzy:fuzzyView,ica:icaView,filter:filterView,hilbert:hilbertView,detrend:detrendView,theory:()=>theoryPage(tr)};
 function navigation() {
   const titles=names();
-  const groups=[[tr('Analysis','Анализ'),['explore','stack','scales','ica']],[tr('Signal processing','Обработка сигналов'),['filter','hilbert','detrend']],[tr('Reference','Справка'),['theory']]];
+  const groups=[[tr('Analysis','Анализ'),['explore','dft','stack','scales','fuzzy','ica']],[tr('Signal processing','Обработка сигналов'),['filter','hilbert','detrend']],[tr('Reference','Справка'),['theory']]];
   $('navigation').innerHTML=groups.map(([group,keys])=>'<h2>'+group+'</h2>'+keys.map(k=>'<a class="navlink" href="#'+k+'" '+(page()===k?'aria-current="page"':'')+'>'+icon(k)+titles[k]+'</a>').join('')).join('');
   $('notebook').innerHTML=icon('file')+tr('Source notebook','Исходный ноутбук')+' ↗';
+  const notebookFile={dft:'example DFT discrete Fourier transform.ipynb',fuzzy:'example Fuzzy wavelet.ipynb'}[page()]||'wavelets-CWT-DWT-for-EEG-ECG.ipynb';
+  $('notebook').href='https://github.com/D2718281828nis/Math-Wavelets_fundamentals/blob/main/'+encodeURI(notebookFile);
   $('toplabel').textContent=tr('Signal processing laboratory','Лаборатория обработки сигналов');
   $('en').setAttribute('aria-pressed',lang==='en');$('ru').setAttribute('aria-pressed',lang==='ru');
 }
@@ -123,7 +144,11 @@ function render() {
   $('main').innerHTML='<header class="hero"><canvas aria-hidden="true" id="art"></canvas><p class="eyebrow">'+tr('Wavelet laboratory','Вейвлет-лаборатория')+'</p><h1>'+names()[k]+'</h1><p>'+subtitles()[k]+'</p></header>'+
     (eegError?'<p class="notice">'+tr('The EEG excerpt could not be loaded.','Не удалось загрузить фрагмент ЭЭГ.')+' <button class="linkbtn" id="retry">'+tr('Retry','Повторить')+'</button></p>':'')+views[k]();
   if($('retry')) $('retry').onclick=loadEEG;
-  draw();
+  draw();renderMath();
+}
+function renderMath() {
+  if(page()==='theory' && window.MathJax?.typesetPromise)
+    window.MathJax.typesetPromise([$('main')]).catch(error=>console.error('MathJax:',error));
 }
 function power(x, mother = 'morl') {
   const key=[state.source,state.freq,state.channel,mother].join('/');
@@ -154,10 +179,40 @@ function drawICA() {
   }
   $('fit').textContent=summary;
 }
+function drawDFT() {
+  const n=state.dftN,x=dftExample(state.dftExample,n,state.dftFreq1,state.dftFreq2);
+  const result=dft(x,state.dftWindow),duration=n/rate;
+  const input=state.dftWindow==='hann'?[x,result.windowed]:[x];
+  lines($('dft-input'),input,duration,time(),amp(),{includeEndpoint:false});
+  stems($('dft-amplitude'),result.amplitude,rate/2,tr('Frequency (Hz)','Частота (Гц)'),amp(),{positive:true,includeEndpoint:true});
+  const strongest=result.amplitude.indexOf(Math.max(...result.amplitude));
+  $('dftPeak').textContent=tr('Strongest bin','Максимум спектра')+' · '+result.frequencies[strongest].toFixed(2)+' '+hz()+' · |X| = '+result.amplitude[strongest].toFixed(3);
+  const threshold=Math.max(...result.amplitude)*1e-3;
+  stems($('dft-phase'),result.phase.map((v,i)=>result.amplitude[i]<threshold?0:v),rate/2,tr('Frequency (Hz)','Частота (Гц)'),tr('Phase (rad)','Фаза (рад)'),{includeEndpoint:true});
+  lines($('dft-complex'),[result.re.slice(0,n/2+1),result.im.slice(0,n/2+1)],rate/2,tr('Frequency (Hz)','Частота (Гц)'),tr('Coefficient','Коэффициент'),{includeEndpoint:true});
+  const restored=inverseDFT(result.re,result.im);
+  const reconstructionError=Math.max(...restored.map((v,i)=>Math.abs(v-result.windowed[i])));
+  const timeEnergy=result.windowed.reduce((sum,v)=>sum+v*v,0);
+  const frequencyEnergy=result.re.reduce((sum,v,i)=>sum+v*v+result.im[i]*result.im[i],0)/n;
+  const parsevalError=Math.abs(timeEnergy-frequencyEnergy)/Math.max(timeEnergy,1e-12);
+  $('dftStats').textContent='Δf = '+(rate/n).toFixed(3)+' '+hz()+' · '+tr('Nyquist','Найквист')+' = '+rate/2+' '+hz()+' · '+tr('inverse DFT max error','макс. ошибка обратного DFT')+' = '+reconstructionError.toExponential(2)+' · '+tr('Parseval relative error','отн. ошибка Парсеваля')+' = '+parsevalError.toExponential(2);
+}
+function drawFuzzy() {
+  const x=fuzzySignal(state.fuzzyNoise),result=fuzzyAnalysis(x,state.fuzzyNodes,state.fuzzyBasis);
+  lines($('fuzzy-approx'),[x,result.approximation,result.coarse],2,time(),amp(),{includeEndpoint:true});
+  $('fuzzyStats').textContent='RMSE = '+result.rmse.toFixed(4)+' · M = '+state.fuzzyNodes+' · '+tr('coarse nodes','узлов грубой сетки')+' = '+Math.max(4,Math.round(state.fuzzyNodes/2));
+  const indices=Array.from({length:5},(_,i)=>Math.round(i*(state.fuzzyNodes-1)/4));
+  lines($('fuzzy-basis'),indices.map(i=>result.basis[i]),2,time(),tr('Membership','Принадлежность'),{positive:true,includeEndpoint:true});
+  $('fuzzyPartition').textContent=tr('Partition error','Ошибка разбиения единицы')+' · max |Σ Aₖ − 1| = '+result.partitionError.toExponential(2);
+  stems($('fuzzy-coefficients'),result.coefficients,state.fuzzyNodes-1,tr('Node index','Номер узла'),'G[k]',{includeEndpoint:true});
+  lines($('fuzzy-detail'),[result.detail],2,time(),tr('Detail amplitude','Амплитуда детали'),{includeEndpoint:true});
+}
 function draw() {
   waveArt($('art'));
   const k=page();
   if(k==='theory') return;
+  if(k==='dft') {drawDFT();return;}
+  if(k==='fuzzy') {drawFuzzy();return;}
   if(k==='ica') {drawICA();return;}
   const x=signal(state.source,state.freq,eeg?.channels[state.channel]);
   const specPlot=(id,series)=>lines($(id),series,rate/2,tr('Frequency (Hz)','Частота (Гц)'),amp(),{positive:true,includeEndpoint:true,fill:true});
@@ -204,7 +259,7 @@ $('main').addEventListener('click',event=>{
   if (event.target.closest('.stack-link')) sourceChosen=true;
   const button=event.target.closest('button[data-key]');
   if(button) {if (button.dataset.key==='source') sourceChosen=true;
-    state[button.dataset.key]=button.dataset.option;render();
+    state[button.dataset.key]=button.dataset.key==='dftN'?Number(button.dataset.option):button.dataset.option;render();
     document.querySelector('button[data-key="'+button.dataset.key+'"][aria-pressed="true"]').focus({preventScroll:true});}
 });
 $('main').addEventListener('change',event=>{if(event.target.id==='channel'){state.channel=event.target.value;draw();}});
@@ -227,6 +282,7 @@ for(const code of ['en','ru']) $(code).onclick=()=>{
 };
 window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);$('main').focus({preventScroll:true});});
 window.addEventListener('resize',requestDraw);
+window.addEventListener('load',renderMath);
 async function loadEEG() {
   try {
     const res=await fetch('./eeg.json');if(!res.ok)throw Error(res.status);

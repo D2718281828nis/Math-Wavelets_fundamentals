@@ -49,6 +49,88 @@ export function spectrum(x) {
     Math.hypot(v, im[i]) * (i === 0 || i === x.length / 2 ? 1 : 2) / x.length);
 }
 
+export function dft(x, window = 'rectangular') {
+  const n = x.length;
+  const weights = x.map((_, i) => window === 'hann' ? 0.5 * (1 - Math.cos(tau * i / (n - 1))) : 1);
+  const windowed = x.map((v, i) => v * weights[i]);
+  const re = [...windowed], im = Array(n).fill(0);
+  fft(re, im);
+  const gain = weights.reduce((a, b) => a + b, 0) / n;
+  const last = n / 2;
+  const amplitude = re.slice(0, last + 1).map((v, k) =>
+    Math.hypot(v, im[k]) * (k === 0 || k === last ? 1 : 2) / (n * gain));
+  const phase = re.slice(0, last + 1).map((v, k) => Math.atan2(im[k], v));
+  const frequencies = amplitude.map((_, k) => k * rate / n);
+  return {re, im, windowed, weights, amplitude, phase, frequencies, gain};
+}
+
+export function inverseDFT(re, im) {
+  const real = [...re], imaginary = [...im];
+  fft(real, imaginary, true);
+  return real;
+}
+
+export function dftExample(kind, n, frequency1, frequency2) {
+  return Array.from({length:n}, (_, i) => {
+    const t = i / rate;
+    if (kind === 'pulse') {
+      const center = n / (2 * rate), width = n / (4 * rate);
+      return Number(Math.abs(t - center) <= width / 2);
+    }
+    if (kind === 'leakage') return Math.sin(tau * 8.4 * t) + 0.5 * Math.sin(tau * 23.7 * t);
+    return Math.sin(tau * frequency1 * t) + 0.5 * Math.sin(tau * frequency2 * t);
+  });
+}
+
+export function fuzzySignal(noise = 0) {
+  let seed = 1729;
+  const random = () => {
+    seed = (1664525 * seed + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  return Array.from({length:size}, (_, i) => {
+    const t = 2 * i / (size - 1);
+    const u1 = Math.max(random(), 1e-12), u2 = random();
+    const normal = Math.sqrt(-2 * Math.log(u1)) * Math.cos(tau * u2);
+    return Math.sin(tau * 3 * t) + (t >= 1 ? 0.5 * Math.sin(tau * 6 * t) : 0) + noise * normal;
+  });
+}
+
+function fuzzyApproximation(x, nodes, shape) {
+  const n = x.length, duration = 2, step = duration / (nodes - 1);
+  const sigma = 1.5 * step;
+  const basis = Array.from({length:nodes}, (_, k) => x.map((_, i) => {
+    const distance = 2 * i / (n - 1) - duration * k / (nodes - 1);
+    return shape === 'gaussian'
+      ? Math.exp(-0.5 * (distance / sigma) ** 2)
+      : Math.max(0, 1 - Math.abs(distance) / step);
+  }));
+  const sums = x.map((_, i) => basis.reduce((sum, row) => sum + row[i], 0));
+  const normalized = basis.map(row => row.map((v, i) => sums[i] > 1e-12 ? v / sums[i] : 0));
+  const weights = x.map((_, i) => i === 0 || i === n - 1 ? 0.5 : 1);
+  const coefficients = normalized.map(row => {
+    let numerator = 0, denominator = 0;
+    for (let i = 0; i < n; i++) {
+      numerator += weights[i] * x[i] * row[i];
+      denominator += weights[i] * row[i];
+    }
+    return denominator > 1e-12 ? numerator / denominator : 0;
+  });
+  const approximation = x.map((_, i) =>
+    coefficients.reduce((sum, value, k) => sum + value * normalized[k][i], 0));
+  const partitionError = Math.max(...x.map((_, i) =>
+    Math.abs(normalized.reduce((sum, row) => sum + row[i], 0) - 1)));
+  return {basis:normalized, coefficients, approximation, partitionError};
+}
+
+export function fuzzyAnalysis(x, nodes, shape = 'triangular') {
+  const fine = fuzzyApproximation(x, nodes, shape);
+  const coarse = fuzzyApproximation(x, Math.max(4, Math.round(nodes / 2)), shape);
+  const detail = fine.approximation.map((v, i) => v - coarse.approximation[i]);
+  const rmse = rms(x.map((v, i) => v - fine.approximation[i]));
+  return {...fine, coarse:coarse.approximation, detail, rmse};
+}
+
 export function hilbert(x) {
   const re = [...x], im = Array(x.length).fill(0);
   fft(re, im);
