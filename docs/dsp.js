@@ -82,18 +82,44 @@ export function dftExample(kind, n, frequency1, frequency2) {
   });
 }
 
+// One fixed standard-normal realization (seed 1729). Every noisy test signal
+// uses it, so the noise slider changes the amplitude but never the pattern.
+let normals = [];
+function fixedNoise(length) {
+  if (normals.length < length) {
+    let seed = 1729;
+    const random = () => {
+      seed = (1664525 * seed + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    normals = Array.from({length}, () => {
+      const u1 = Math.max(random(), 1e-12), u2 = random();
+      return Math.sqrt(-2 * Math.log(u1)) * Math.cos(tau * u2);
+    });
+  }
+  return normals;
+}
+
 export function fuzzySignal(noise = 0) {
-  let seed = 1729;
-  const random = () => {
-    seed = (1664525 * seed + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
+  const n = fixedNoise(size);
   return Array.from({length:size}, (_, i) => {
     const t = 2 * i / (size - 1);
-    const u1 = Math.max(random(), 1e-12), u2 = random();
-    const normal = Math.sqrt(-2 * Math.log(u1)) * Math.cos(tau * u2);
-    return Math.sin(tau * 3 * t) + (t >= 1 ? 0.5 * Math.sin(tau * 6 * t) : 0) + noise * normal;
+    return Math.sin(tau * 3 * t) + (t >= 1 ? 0.5 * Math.sin(tau * 6 * t) : 0) + noise * n[i];
   });
+}
+
+// Inputs of the 1-D filter-bank tab. N = 512 is a multiple of four, so the
+// period-4 sequences wrap cleanly at the periodic boundary.
+export function bankSignal(kind, noise = 0) {
+  if (kind === 'noisy') return fuzzySignal(noise);
+  const n = fixedNoise(size);
+  const clean = {
+    sine: i => Math.sin(tau * 6 * i / size),
+    step: i => i < size / 2 ? 0 : 1,
+    alternating: i => [0, 1, 0, -1][i % 4],
+    shifted: i => [1, 0, -1, 0][i % 4]
+  }[kind] || (() => 0);
+  return Array.from({length:size}, (_, i) => clean(i) + noise * n[i]);
 }
 
 function fuzzyApproximation(x, nodes, shape) {
@@ -312,12 +338,27 @@ export function waveletBank(kind, shape = 'triangular') {
   return {analysis: [low, high], synthesis: [low, high]};
 }
 
+// Terms of one filter output before decimation: u[m] = sum_i taps[i] * x[m + start + i]
+// with periodic indexing. The analysis coefficient c[k] is u[2k] (decimation
+// keeps every second output). analysisStep uses these helpers, so the
+// interactive diagram and the bank itself cannot disagree.
+export function filterTerms(x, {taps, start}, m) {
+  const n = x.length, terms = [];
+  let sum = 0;
+  taps.forEach((w, i) => {
+    const index = wrap(m + start + i, n), product = w * x[index];
+    terms.push({offset: start + i, index, x: x[index], w, product});
+    sum += product;
+  });
+  return {terms, sum};
+}
+export const coefficientContributions = (x, filter, k) => filterTerms(x, filter, 2 * k);
+
 function analysisStep(x, [low, high]) {
-  const n = x.length, half = n / 2;
-  const approx = new Array(half).fill(0), detail = new Array(half).fill(0);
+  const half = x.length / 2, approx = new Array(half), detail = new Array(half);
   for (let k = 0; k < half; k++) {
-    low.taps.forEach((v, i) => { approx[k] += v * x[wrap(2 * k + low.start + i, n)]; });
-    high.taps.forEach((v, i) => { detail[k] += v * x[wrap(2 * k + high.start + i, n)]; });
+    approx[k] = coefficientContributions(x, low, k).sum;
+    detail[k] = coefficientContributions(x, high, k).sum;
   }
   return {approx, detail};
 }
@@ -333,11 +374,11 @@ function synthesisStep(approx, detail, [low, high]) {
 
 // p-stage filter bank (Beg–Aamir Eqs. 66–75). Output {x_p, y_p, ..., y_1}.
 export function filterBank(x, kind, stages, shape = 'triangular') {
-  const bank = waveletBank(kind, shape), details = [];
+  const bank = waveletBank(kind, shape), details = [], approximations = [];
   let approx = x;
   for (let j = 0; j < stages; j++) {
     const step = analysisStep(approx, bank.analysis);
-    details.push(step.detail); approx = step.approx;
+    details.push(step.detail); approximations.push(step.approx); approx = step.approx;
   }
   let reconstruction = approx;
   for (let j = stages - 1; j >= 0; j--) reconstruction = synthesisStep(reconstruction, details[j], bank.synthesis);
@@ -347,10 +388,10 @@ export function filterBank(x, kind, stages, shape = 'triangular') {
   let kept = 0, count = 0;
   while (count < squares.length && kept < 0.99 * total) kept += squares[count++];
   return {
-    approx, details, reconstruction, coefficients,
+    approx, approximations, details, reconstruction, coefficients,
     error: Math.sqrt(energy(x.map((v, i) => v - reconstruction[i])) / energy(x)),
     energyRatio: total / energy(x),
-    approxShare: energy(approx) / total,
+    approxShare: total > 0 ? energy(approx) / total : 0,
     sparsity: count / coefficients.length
   };
 }

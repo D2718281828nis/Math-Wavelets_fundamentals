@@ -82,7 +82,8 @@ export function lines(canvas, series, xEnd, xlabel, ylabel, opts={}) {
 }
 
 export function stems(canvas, data, xEnd, xLabel, yLabel, opts = {}) {
-  const max = Math.max(...data.map(Math.abs), 1e-8) * 1.12;
+  const peak = Math.max(...data.map(Math.abs));
+  const max = (peak < 1e-9 ? 1 : peak) * 1.12;
   const {ctx,left,right,bottom,yy} = frame(canvas,xEnd,opts.positive ? 0 : -max,max,xLabel,yLabel,true,opts);
   const zero = yy(0);
   const count = opts.includeEndpoint ? data.length - 1 : data.length;
@@ -212,4 +213,42 @@ export function heat(canvas, rows, lo, hi, reference, xLabel, yLabel, opts = {})
     ctx.setLineDash([]);
   }
   return {left,right,top,bottom};
+}
+
+// Indexed sequences on integer positions 0..L-1, e.g. a window of samples or
+// all coefficients of one level. opts.labels gives the tick text per position,
+// opts.highlight the positions to mark, opts.stem draws stems instead of lines.
+export function sequence(canvas, series, xLabel, yLabel, opts = {}) {
+  const L = series[0].length, xEnd = Math.max(L - 1, 1);
+  const labels = opts.labels || series[0].map((_, i) => String(i));
+  const every = Math.max(1, Math.ceil(L / (canvas.getBoundingClientRect().width < 360 ? 6 : 12)));
+  const xTicks = labels.map((t, i) => [i, t]).filter(([i]) => i % every === 0 || (opts.highlight || []).includes(i));
+  // An all-zero sequence (e.g. a lost signal) keeps a readable ±1 scale.
+  const peak = Math.max(...series.flatMap(s => s.map(Math.abs)));
+  const max = (peak < 1e-9 ? 1 : peak) * 1.15;
+  const {ctx,left,right,top,bottom,xx,yy} = frame(canvas, xEnd, -max, max, xLabel, yLabel, true, {xTicks});
+  const slot = (right - left) / xEnd;
+  for (const h of opts.highlight || []) {
+    ctx.fillStyle = '#c0783930';
+    ctx.fillRect(xx(h) - Math.max(3, slot * 0.45), top, 2 * Math.max(3, slot * 0.45), bottom - top);
+  }
+  const zero = yy(0);
+  ctx.beginPath(); ctx.moveTo(left, zero); ctx.lineTo(right, zero); ctx.strokeStyle = '#9aa79f'; ctx.stroke();
+  series.forEach((data, s) => {
+    const color = (opts.colors || colors)[s], dx = opts.stem ? (s - (series.length - 1) / 2) * Math.min(4, slot / (series.length + 1)) : 0;
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = opts.stem ? 1.6 : 1.5;
+    if (!opts.stem) {
+      ctx.beginPath();
+      data.forEach((v, i) => i ? ctx.lineTo(xx(i), yy(v)) : ctx.moveTo(xx(i), yy(v)));
+      ctx.stroke();
+    }
+    data.forEach((v, i) => {
+      const x = xx(i) + dx, y = yy(v), marked = (opts.highlight || []).includes(i);
+      if (opts.stem) { ctx.beginPath(); ctx.moveTo(x, zero); ctx.lineTo(x, y); ctx.stroke(); }
+      if (opts.stem || marked) {
+        ctx.beginPath(); ctx.arc(x, y, marked ? 3.6 : 2.4, 0, 2 * Math.PI); ctx.fill();
+        if (marked) { ctx.lineWidth = 1.2; ctx.strokeStyle = '#172c27'; ctx.stroke(); ctx.strokeStyle = color; ctx.lineWidth = opts.stem ? 1.6 : 1.5; }
+      }
+    });
+  });
 }
