@@ -444,12 +444,80 @@ export function fuzzyTimeSeries(kind, length = 1024) {
   const normal = () => Math.sqrt(-2 * Math.log(Math.max(random(), 1e-12))) * Math.cos(2 * Math.PI * random());
   const x = [];
   let value = 0;
+  if (kind === 'seasonal') {
+    // Trend + smooth seasonal wave + a sharp spike once per 32-sample period
+    // + AR(1) noise: the components separate into different Fig. 5 subbands.
+    for (let t = 0; t < length; t++) {
+      value = 0.5 * value + 0.25 * normal();
+      x.push(0.004 * t + 0.8 * Math.sin(2 * Math.PI * t / 32) + (t % 32 === 5 ? 2 : 0) + value);
+    }
+    return x;
+  }
   for (let t = 0; t < length + 200; t++) {
     const scale = kind === 'break' && t - 200 >= length / 2 ? 3 : 1;
     value = 0.95 * value + scale * normal();
     if (t >= 200) x.push(value);
   }
   return x;
+}
+
+// Fig. 5 applied to a time series. The series is folded into a matrix whose
+// row r is the r-th block of `cols` consecutive samples. "Row" filtering then
+// acts along time inside the blocks (rows are concatenated, so filters run
+// across block boundaries as in the original series); "column" filtering acts
+// across blocks at the same phase, i.e. on samples `cols` apart.
+export const fig5Tree = {
+  x: {split: 'row', children: ['x1', 'x2'], step: 0},
+  x1: {split: 'col', children: ['x11', 'x12'], step: 1}, x2: {split: 'col', children: ['x21', 'x22'], step: 1},
+  x11: {split: 'row', children: ['x111', 'x112'], step: 2}, x12: {step: 2}, x21: {step: 2}, x22: {step: 2},
+  x111: {split: 'col', children: ['x1111', 'x1112'], step: 3}, x112: {split: 'col', children: ['x1121', 'x1122'], step: 3},
+  x1111: {step: 4}, x1112: {step: 4}, x1121: {step: 4}, x1122: {step: 4}
+};
+export function seriesFig5(x, cols, kind, shape = 'triangular') {
+  const bank = waveletBank(kind, shape);
+  const fold = (v, c) => Array.from({length: v.length / c}, (_, r) => v.slice(r * c, r * c + c));
+  const transpose = m => m[0].map((_, c) => m.map(row => row[c]));
+  const split = {
+    row: m => { const c = m[0].length, {approx, detail} = analysisStep(m.flat(), bank.analysis); return [fold(approx, c / 2), fold(detail, c / 2)]; },
+    col: m => { const parts = transpose(m).map(col => analysisStep(col, bank.analysis)); return [transpose(parts.map(p => p.approx)), transpose(parts.map(p => p.detail))]; }
+  };
+  const merge = {
+    row: (lo, hi) => fold(synthesisStep(lo.flat(), hi.flat(), bank.synthesis), 2 * lo[0].length),
+    col: (lo, hi) => { const b = transpose(hi); return transpose(transpose(lo).map((col, i) => synthesisStep(col, b[i], bank.synthesis))); }
+  };
+  const nodes = {x: fold(x, cols)};
+  for (const [name, node] of Object.entries(fig5Tree)) if (node.split) {
+    const [lo, hi] = split[node.split](nodes[name]);
+    nodes[node.children[0]] = lo; nodes[node.children[1]] = hi;
+  }
+  const leaves = Object.keys(fig5Tree).filter(name => !fig5Tree[name].split);
+  const zeros = m => m.map(row => row.map(() => 0));
+  // Synthesize the series from the given node matrices; every other leaf is zero.
+  const synthesize = given => {
+    const build = name => {
+      if (given[name]) return given[name];
+      const node = fig5Tree[name];
+      if (!node.split) return zeros(nodes[name]);
+      return merge[node.split](build(node.children[0]), build(node.children[1]));
+    };
+    return build('x').flat();
+  };
+  const energyOf = m => energy(m.flat()), total = energy(x);
+  const full = synthesize(Object.fromEntries(leaves.map(name => [name, nodes[name]])));
+  return {
+    nodes, leaves,
+    share: Object.fromEntries(Object.keys(nodes).map(name => [name, energyOf(nodes[name]) / total])),
+    reconstruction: full,
+    error: Math.sqrt(energy(x.map((v, i) => v - full[i])) / total),
+    // Time-domain contribution of one node: only its coefficients are kept.
+    component: name => synthesize({[name]: nodes[name]}),
+    // Synthesis atom: a single unit coefficient in the middle of the node.
+    atom: name => {
+      const m = zeros(nodes[name]);
+      m[Math.floor(m.length / 2)][Math.floor(m[0].length / 2)] = 1;
+      return synthesize({[name]: m});
+    }
+  };
 }
 
 // Inverse F-transform with a fuzzy partition whose nodes are `spacing`

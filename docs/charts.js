@@ -161,6 +161,31 @@ export function mosaic(canvas, data, rects) {
   }
 }
 
+// Rectangular coefficient matrix (rows = blocks, columns = position in block).
+// Signed data are drawn around mid-grey, approximations linearly.
+export function matrix(canvas, data, opts = {}) {
+  const {ctx,w,h} = surface(canvas);
+  const left=46, top=8, right=w-10, bottom=h-30;
+  const rows = data.length, cols = data[0].length, flat = data.flat();
+  const lo = Math.min(...flat), hi = Math.max(...flat), peak = Math.max(Math.abs(lo), Math.abs(hi), 1e-12);
+  const img = document.createElement('canvas'); img.width = cols; img.height = rows;
+  const inner = img.getContext('2d'), pixels = inner.createImageData(cols, rows);
+  flat.forEach((v, i) => {
+    const t = opts.signed ? 0.5 + 0.5*v/peak : (v-lo)/Math.max(hi-lo,1e-12);
+    const g = Math.round(255*Math.min(1,Math.max(0,t)));
+    pixels.data.set([g,g,g,255], 4*i);
+  });
+  inner.putImageData(pixels,0,0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img,left,top,right-left,bottom-top);
+  ctx.strokeStyle = opts.color || '#7da68d'; ctx.lineWidth = 2; ctx.strokeRect(left,top,right-left,bottom-top);
+  ctx.font=mono; ctx.fillStyle='#57675c'; ctx.textBaseline='middle';
+  ctx.textAlign='right'; ctx.fillText('0',left-6,top+5); ctx.fillText(String(rows-1),left-6,bottom-5);
+  ctx.textAlign='center'; ctx.fillText(opts.xLabel || '', (left+right)/2, h-8);
+  ctx.textAlign='left'; ctx.fillText('0',left,bottom+9); ctx.textAlign='right'; ctx.fillText(String(cols-1),right,bottom+9);
+  ctx.save(); ctx.translate(10,(top+bottom)/2); ctx.rotate(-Math.PI/2); ctx.textAlign='center'; ctx.fillText(opts.yLabel || '',0,0); ctx.restore();
+}
+
 const palette = [[33,30,69],[56,79,152],[25,140,155],[122,203,154],[250,231,154]];
 export function heat(canvas, rows, lo, hi, reference, xLabel, yLabel, opts = {}) {
   const {ctx,left,right,top,bottom} = frame(canvas,opts.duration ?? 4,hi,lo,xLabel,yLabel,false,opts);

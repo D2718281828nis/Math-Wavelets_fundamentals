@@ -135,3 +135,15 @@ main{width:100%;max-width:1560px;margin:0 auto;padding:28px clamp(18px,2.9vw,52p
 .theory .compare{font-size:13.5px}
 .fuzzy-mra-row .stack-chart canvas{height:84px}
 .fuzzy-mra-row.with-axis .stack-chart canvas{height:128px}
+.figure5 rect.hit{fill:transparent;stroke:none}
+.figure5.interactive .fnode{cursor:pointer}
+.figure5.interactive .fnode:hover rect.hit,.figure5.interactive .fnode:focus-visible rect.hit{fill:#e4efe6}
+.figure5.interactive .fnode:focus{outline:none}
+.figure5.interactive .fnode.selected rect.hit{fill:#cfe6d7;stroke:#09684f;stroke-width:1.2}
+.figure5.interactive .pending{opacity:.22}
+.figure5.interactive .fsplit.current > rect{fill:#fff3df;stroke:#c07839}
+.figure5.interactive .fsplit.current > path{stroke:#c07839;stroke-width:1.8}
+.flow-step{font-size:13px;color:#344f3d;background:#f2f6ef;border-left:3px solid #c07839;padding:8px 12px;margin:10px 0 0}
+#flowTable tr[data-node]{cursor:pointer}
+#flowTable tr[data-node]:hover{background:#f3f7f1}
+#flowTable tr.sel{background:#e3f0e6}
