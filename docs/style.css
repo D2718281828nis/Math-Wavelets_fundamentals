@@ -232,3 +232,9 @@ main{width:100%;max-width:1560px;margin:0 auto;padding:28px clamp(18px,2.9vw,52p
 .chart.tiling{height:240px;cursor:crosshair;touch-action:pan-y}
 .chart.tiling:focus-visible{outline:3px solid #237ca0;outline-offset:3px}
 @media(max-width:780px){.pair-compare{grid-template-columns:1fr}}
+.pyramid .plink.wrap{stroke-dasharray:4 3}
+.pyramid .pweight{font-size:9.5px;fill:#244a37;font-weight:650}
+.pyramid .psep{stroke:#dce2d9;stroke-dasharray:2 3}
+.pyramid .pbox.r{cursor:default}
+.pyramid .pbox.r.good rect{fill:#eef4ec;stroke:#7da68d}
+.pyramid .pbox.r.bad rect{fill:#fde9e4;stroke:#c2553a;stroke-width:1.5}

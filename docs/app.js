@@ -16,7 +16,7 @@ const state = {source:'tone',freq:8,channel:'Fp1-G2',level:3,min:3,max:48,low:5,
   fuzzyMode:'ftransform',fuzzyWavelet:'haar',fuzzyStages:2,fuzzySeries:'break',fuzzyLevels:4,
   fuzzyFlow:'seasonal',fuzzyBlock:'32',fuzzyStep:4,fuzzyNode:'x21',
   bankSignal:'noisy',bankCompare:'legall',bankK:5,bankView:'fuzzy',
-  exSamples:[3,5,4,2,6,4,7,9],exSel:{j:1,k:2,part:'d'},
+  exSamples:[3,5,4,2,6,4,7,9],exSel:{j:1,k:2,part:'d'},exLevels:3,
   dwtSeries:'seasonal',dwtWavelet:'haar',dwtLevels:5,dwtRow:1,dwtT:101};
 // Worked-example presets of the DWT page (8 samples, 3 Haar levels).
 const exPresets={pairs:[3,5,4,2,6,4,7,9],ramp:[0,1,2,3,4,5,6,7],stepIn:[1,1,1,7,7,7,7,7],stepBetween:[1,1,1,1,7,7,7,7]};
@@ -57,7 +57,7 @@ function subtitles() {return {
 };}
 let sourceChosen=false;
 let eeg, eegError=false, cachedKey='', cachedPower, cachedPeak;
-const unit = k => ({freq:hz(),dftFreq1:hz(),dftFreq2:hz(),low:hz(),high:hz(),mix:'',min:'',max:'',level:'',order:'',drift:'',depth:'',fuzzyNodes:'',fuzzyNoise:'',fuzzyStages:'',fuzzyLevels:'',fuzzyStep:'',bankK:'',dwtLevels:'',dwtRow:'',dwtT:''})[k];
+const unit = k => ({freq:hz(),dftFreq1:hz(),dftFreq2:hz(),low:hz(),high:hz(),mix:'',min:'',max:'',level:'',order:'',drift:'',depth:'',fuzzyNodes:'',fuzzyNoise:'',fuzzyStages:'',fuzzyLevels:'',fuzzyStep:'',bankK:'',exLevels:'',dwtLevels:'',dwtRow:'',dwtT:''})[k];
 function slider(key,label,min,max,step=1) {
   return '<label class="control">'+label+' <input type="range" data-value="'+key+'" aria-label="'+label+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+state[key]+'"><output data-output="'+key+'">'+state[key]+' '+unit(key)+'</output></label>';
 }
@@ -256,12 +256,15 @@ function dwtView() {
   const presets=[['pairs',tr('Example 2, 6, 4','Пример 2, 6, 4')],['ramp',tr('Ramp','Линейный рост')],['stepIn',tr('Step inside a pair','Скачок внутри пары')],['stepBetween',tr('Step between pairs','Скачок между парами')]]
     .map(([k,l])=>'<button type="button" data-preset="'+k+'" aria-pressed="'+(String(state.exSamples)===String(exPresets[k]))+'">'+l+'</button>').join('');
   const unitName=state.dwtSeries==='usdrub'?tr('weeks','нед.'):tr('samples','отсч.');
-  return '<section class="card panel"><div class="cardhead">'+icon('dwt')+'<h2>'+tr('How Haar walks through a series','Как Хаар проходит по ряду')+'</h2><span class="meta">8 '+tr('samples','отсчётов')+' · 3 '+tr('levels','уровня')+'</span></div>'+
-    '<p class="desc">'+tr('Haar never looks at a sample alone: x[2k] is paired with x[2k+1]. In the example 3, 5, 4, 2, 6, 4, 7, 9, the value x[3] = 2 is used together with x[2] = 4, not with its right neighbour 6. From each pair, we obtain one approximation and one detail. At the next level, Haar repeats the same operation on pairs of approximation coefficients.','Хаар никогда не смотрит на отсчёт отдельно: x[2k] образует пару с x[2k+1]. В примере 3, 5, 4, 2, 6, 4, 7, 9 значение x[3] = 2 используется вместе с x[2] = 4, а не с правым соседом 6. Из каждой пары получаются одна аппроксимация и одна деталь. На следующем уровне Хаар повторяет ту же операцию над парами коэффициентов аппроксимации.')+'</p>'+
-    '<div class="controls"><div class="sample-inputs">'+inputs+'</div><div class="segments">'+presets+'</div></div>'+
-    '<p class="hint-line">'+tr('Click a box or press Enter on it: a sample shows the coefficients it feeds, a coefficient shows the pair it came from. Edit the samples to change every number.','Нажмите на блок или клавишу Enter: для отсчёта видно, в какие коэффициенты он входит, для коэффициента — из какой пары он получен. Измените отсчёты, и все числа пересчитаются.')+'</p>'+
-    '<div class="pyramid-wrap" id="dwtPyramid"></div><p class="readout" id="dwtPyramidText" aria-live="polite"></p>'+
-    '<h3 class="subhead">'+tr('One signal, two different details','Один сигнал — две разные детали')+'</h3>'+
+  return '<section class="card panel"><div class="cardhead">'+icon('dwt')+'<h2>'+tr('How Haar walks through a series','Как Хаар проходит по ряду')+'</h2><span class="meta">8 '+tr('samples','отсчётов')+' · '+tr('pairs, no overlap','пары без перекрытия')+'</span></div>'+
+    '<p class="desc">'+tr('Haar never looks at a sample alone: x[2k] is paired with x[2k+1]. In the example 3, 5, 4, 2, 6, 4, 7, 9, the value x[3] = 2 is used together with x[2] = 4, not with its right neighbour 6. From each pair, we obtain one approximation and one detail. At the next level, Haar repeats the same operation on pairs of approximation coefficients. Pairs never overlap, so every sample has exactly one parent per level, and the bottom row shows that synthesis returns the input exactly.','Хаар никогда не смотрит на отсчёт отдельно: x[2k] образует пару с x[2k+1]. В примере 3, 5, 4, 2, 6, 4, 7, 9 значение x[3] = 2 используется вместе с x[2] = 4, а не с правым соседом 6. Из каждой пары получаются одна аппроксимация и одна деталь. На следующем уровне Хаар повторяет ту же операцию над парами коэффициентов аппроксимации. Пары не перекрываются, поэтому у каждого отсчёта ровно один «родитель» на уровне, а нижняя строка показывает, что синтез возвращает вход точно.')+'</p>'+
+    '<div class="controls"><div class="sample-inputs">'+inputs+'</div><div class="segments">'+presets+'</div>'+slider('exLevels',tr('Levels','Уровни'),1,3)+'</div>'+
+    '<p class="hint-line">'+tr('Click a box or press Enter on it: a sample shows the coefficients it feeds; a coefficient shows its inputs and, under the samples, the weight each sample gets in it. The selection is shared with the fuzzy pyramid below. Edit the samples to change every number.','Нажмите на блок или клавишу Enter: для отсчёта видно, в какие коэффициенты он входит; для коэффициента — его входы и, под отсчётами, вес каждого отсчёта в нём. Выбор общий с нечёткой пирамидой ниже. Измените отсчёты, и все числа пересчитаются.')+'</p>'+
+    '<div class="pyramid-wrap" id="dwtPyramid" data-bank="haar"></div><p class="readout" id="dwtPyramidText" aria-live="polite"></p></section>'+
+    '<section class="card panel"><div class="cardhead">'+icon('wave')+'<h2>'+tr('How the fuzzy Beg–Aamir bank walks through the same series','Как нечёткий банк Бега–Аамира проходит по тому же ряду')+'</h2><span class="meta">'+tr('triangles, overlapping','треугольники с перекрытием')+'</span></div>'+
+    '<p class="desc">'+tr('The fuzzy bank does not cut the series into pairs. Each coefficient sits on an even sample x[2k] and looks at it together with both neighbours x[2k−1] and x[2k+1], weighted by the triangular membership ½, 1, ½. The approximation is (centre + mean of the neighbours)/√2, the detail is (centre − mean of the neighbours)/√2. Neighbourhoods overlap: every odd sample is shared by two coefficients. At the next level the same triangle acts on neighbouring approximation coefficients, so the averaging window grows from 3 to 7 to 15 samples. At the edges the series wraps around periodically (dashed links).','Нечёткий банк не режет ряд на пары. Каждый коэффициент стоит на чётном отсчёте x[2k] и смотрит на него вместе с обоими соседями x[2k−1] и x[2k+1] с весами треугольной функции принадлежности ½, 1, ½. Аппроксимация равна (центр + среднее соседей)/√2, деталь — (центр − среднее соседей)/√2. Окрестности перекрываются: каждый нечётный отсчёт делят два коэффициента. На следующем уровне тот же треугольник действует на соседние коэффициенты аппроксимации, и окно усреднения растёт с 3 до 7 и 15 отсчётов. На краях ряд продолжается периодически (пунктирные связи).')+'</p>'+
+    '<div class="pyramid-wrap" id="dwtPyramidFuzzy" data-bank="fuzzy"></div><p class="readout" id="dwtFuzzyText" aria-live="polite"></p><p class="flow-step" id="dwtFuzzyLoss"></p></section>'+
+    '<section class="card panel"><div class="cardhead">'+icon('theory')+'<h2>'+tr('One signal, two different details','Один сигнал — две разные детали')+'</h2><span class="meta">'+tr('level 1','уровень 1')+'</span></div>'+
     '<div class="pair-compare"><div id="dwtPairFig"></div><div id="dwtPairText"></div></div></section>'+
     '<section class="card source"><h2>'+tr('Apply it to a time series','Применить к временному ряду')+'</h2>'+
     buttons('dwtSeries',[['seasonal',tr('Trend + season + spike','Тренд + сезон + пик')],['break',tr('AR(1) with variance break','AR(1) со сменой дисперсии')],['usdrub',tr('USD/RUB weekly (log)','USD/RUB, недели (log)'),!rates]])+
@@ -279,36 +282,97 @@ function dwtView() {
     '<a class="stack-link" href="#theory-dwt">'+tr('Formulas in the theory section','Формулы в разделе теории')+' →</a>'+
     instruction(tr('On the seasonal series, move the cursor to a spike (t = 5, 37, 69, …): it lights up d<sub>1</sub>–d<sub>2</sub> tiles at that moment only, while the 32-sample season spreads over d<sub>4</sub>–d<sub>5</sub> along the whole row. On the AR(1) series, the fine rows turn darker after t = 512, where the variance triples.','На сезонном ряду переместите курсор на пик (t = 5, 37, 69, …): он подсвечивает плитки d<sub>1</sub>–d<sub>2</sub> только в этот момент, а сезон с периодом 32 отсчёта распределяется по d<sub>4</sub>–d<sub>5</sub> вдоль всей строки. На ряду AR(1) мелкие уровни темнеют после t = 512, где дисперсия утраивается.'));
 }
-// Haar pyramid for the 8-sample worked example. Keys: s-i, a-j-k, d-j-k.
-function pyramidSVG(xs, res, sel) {
-  const J=res.details.length, BW=62, BH=36, rowY=j=>14+j*80;
-  const cxS=i=>80+85*i, cx=(j,k)=>80+85*(k*2**j+(2**j-1)/2);
-  const hot=new Set(), warm=new Set(), lines=new Set();
-  if (sel.j===0) for (let j=1;j<=J;j++){const k=sel.k>>j; hot.add('a-'+j+'-'+k); hot.add('d-'+j+'-'+k); lines.add(j+'-'+k);}
-  else {
-    const {j,k}=sel; lines.add(j+'-'+k);
-    for (let i=k*2**j;i<(k+1)*2**j;i++) warm.add('s-'+i);
-    if (j===1) {hot.add('s-'+2*k); hot.add('s-'+(2*k+1));} else {hot.add('a-'+(j-1)+'-'+2*k); hot.add('a-'+(j-1)+'-'+(2*k+1));}
+// Analysis pyramid of the 8-sample example for any bank, drawn from its own
+// filters. Keys: s-i (sample), a-j-k / d-j-k (coefficients), r-i (synthesis).
+// Coefficient (j,k) is placed over the centre of the samples it weights.
+const exBanks = {haar:() => waveletBank('haar'), fuzzy:() => waveletBank('fuzzy','triangular')};
+function exInputs(bank, j, k, n) {
+  // Indices on level j−1 (samples for j = 1) that enter coefficient (j,k).
+  const [lo,hi]=bank.analysis.reduce(([a,b],f)=>[Math.min(a,f.start),Math.max(b,f.start+f.taps.length-1)],[1e9,-1e9]);
+  return Array.from({length:hi-lo+1},(_,q)=>{const raw=2*k+lo+q; return {index:((raw%n)+n)%n, wrapped:raw<0||raw>=n};});
+}
+// Weight of every sample in coefficient (j,k,part), from the bank applied to unit impulses.
+function exWeights(kind, N, J, sel) {
+  return Array.from({length:N},(_,i)=>{const e=Array(N).fill(0); e[i]=1; const r=filterBank(e,kind,J,'triangular');
+    return (sel.part==='a'?r.approximations:r.details)[sel.j-1][sel.k];});
+}
+function pyramidSVG(kind, xs, res, sel, weights) {
+  const bank=exBanks[kind](), N=xs.length, J=res.details.length, BW=62, BH=36, rowY=j=>14+j*80;
+  const centre=bank.analysis[0].start+(bank.analysis[0].taps.length-1)/2;
+  const cxS=i=>115+85*i, cx=(j,k)=>cxS(k*2**j+centre*(2**j-1));
+  const hot=new Set(), lit=new Set();
+  if (sel.j===0) {
+    let fed=new Set([sel.k]);
+    for (let j=1;j<=J;j++) {
+      const n=N/2**(j-1), next=new Set();
+      for (let k=0;k<n/2;k++) if (exInputs(bank,j,k,n).some(q=>fed.has(q.index))) {next.add(k); hot.add('a-'+j+'-'+k); hot.add('d-'+j+'-'+k); lit.add(j+'-'+k);}
+      fed=next;
+    }
+  } else {
+    lit.add(sel.j+'-'+sel.k);
+    for (const q of exInputs(bank,sel.j,sel.k,N/2**(sel.j-1))) hot.add(sel.j===1?'s-'+q.index:'a-'+(sel.j-1)+'-'+q.index);
   }
-  const selKey=sel.j===0?'s-'+sel.k:sel.part+'-'+sel.j+'-'+sel.k;
-  const box=(key,x,y,name,value,data)=>{
-    const cls=key===selKey?'sel':hot.has(key)?'hot':warm.has(key)?'warm':'';
-    return '<g class="pbox '+key[0]+' '+cls+'" data-pyr="'+data+'" tabindex="0" role="button" aria-pressed="'+(key===selKey)+'" aria-label="'+name+' = '+f2(value)+'">'+
-      '<rect x="'+(x-BW/2)+'" y="'+y+'" width="'+BW+'" height="'+BH+'" rx="5"/><text x="'+x+'" y="'+(y+12)+'" class="pname">'+name+'</text><text x="'+x+'" y="'+(y+28)+'" class="pval">'+f2(value)+'</text></g>';
+  const selKey=sel.j===0?'s-'+sel.k:sel.part+'-'+sel.j+'-'+sel.k, wmax=weights?Math.max(...weights.map(Math.abs)):1;
+  const box=(key,x,y,name,value,data,extra='')=>{
+    const cls=key===selKey?'sel':hot.has(key)?'hot':'';
+    let style='';
+    if (weights&&key[0]==='s'&&key!==selKey) {const w=weights[Number(key.slice(2))]; if(Math.abs(w)>1e-12) style=' style="fill:'+(w>0?'rgba(25,117,88,':'rgba(192,120,57,')+(0.12+0.5*Math.abs(w)/wmax).toFixed(2)+')"';}
+    const attrs=data?' data-pyr="'+data+'" tabindex="0" role="button" aria-pressed="'+(key===selKey)+'"':'';
+    return '<g class="pbox '+key[0]+' '+cls+extra+'"'+attrs+' aria-label="'+name+' = '+f2(value)+'"><rect x="'+(x-BW/2)+'" y="'+y+'" width="'+BW+'" height="'+BH+'" rx="5"'+style+'/>'+
+      '<text x="'+x+'" y="'+(y+12)+'" class="pname">'+name+'</text><text x="'+x+'" y="'+(y+28)+'" class="pval">'+f2(value)+'</text></g>';
   };
   let out='';
-  for (let j=1;j<=J;j++) for (let k=0;k<xs.length/2**j;k++) {
-    const yTop=rowY(j), join=yTop-12, inX=j===1?[cxS(2*k),cxS(2*k+1)]:[cx(j-1,2*k)-34,cx(j-1,2*k+1)-34], inY=rowY(j-1)+BH;
-    out+='<path class="plink'+(lines.has(j+'-'+k)?' on':'')+'" d="M'+inX[0]+' '+inY+'L'+cx(j,k)+' '+join+'M'+inX[1]+' '+inY+'L'+cx(j,k)+' '+join+'M'+cx(j,k)+' '+join+'L'+(cx(j,k)-34)+' '+yTop+'M'+cx(j,k)+' '+join+'L'+(cx(j,k)+34)+' '+yTop+'"/>';
+  for (let j=1;j<=J;j++) for (let k=0;k<N/2**j;k++) {
+    const top=rowY(j), join=top-12, on=lit.has(j+'-'+k);
+    for (const q of exInputs(bank,j,k,N/2**(j-1))) {
+      if (q.wrapped&&!on) continue;
+      const fx=j===1?cxS(q.index):cx(j-1,q.index)-34, fy=rowY(j-1)+BH;
+      out+='<path class="plink'+(on?' on':'')+(q.wrapped?' wrap':'')+'" d="M'+fx+' '+fy+'L'+cx(j,k)+' '+join+'"/>';
+    }
+    out+='<path class="plink'+(on?' on':'')+'" d="M'+cx(j,k)+' '+join+'L'+(cx(j,k)-34)+' '+top+'M'+cx(j,k)+' '+join+'L'+(cx(j,k)+34)+' '+top+'"/>';
   }
-  xs.forEach((v,i)=>{out+=box('s-'+i,cxS(i),rowY(0),'x['+i+']',v,'0-'+i+'-s');});
-  for (let j=1;j<=J;j++) for (let k=0;k<xs.length/2**j;k++) {
+  xs.forEach((v,i)=>{out+=box('s-'+i,cxS(i),rowY(0),'x['+i+']',v,'0-'+i+'-s');
+    if (weights&&Math.abs(weights[i])>1e-12) out+='<text x="'+cxS(i)+'" y="'+(rowY(0)+BH+11)+'" class="pweight">×'+f3(weights[i])+'</text>';});
+  for (let j=1;j<=J;j++) for (let k=0;k<N/2**j;k++) {
     out+=box('a-'+j+'-'+k,cx(j,k)-34,rowY(j),'a'+subDigits(j)+'['+k+']',res.approximations[j-1][k],j+'-'+k+'-a');
     out+=box('d-'+j+'-'+k,cx(j,k)+34,rowY(j),'d'+subDigits(j)+'['+k+']',res.details[j-1][k],j+'-'+k+'-d');
   }
+  // Synthesis row: what the bank returns from all coefficients above.
+  const ry=rowY(J+1)+6;
+  out+='<line x1="70" x2="780" y1="'+(ry-14)+'" y2="'+(ry-14)+'" class="psep"/>';
+  res.reconstruction.forEach((v,i)=>{out+=box('r-'+i,cxS(i),ry,'x̂['+i+']',v,'',Math.abs(v-xs[i])>1e-9?' bad':' good');});
   const labels=[tr('samples','отсчёты')].concat(Array.from({length:J},(_,j)=>tr('level','уровень')+' '+(j+1)));
-  out+=labels.map((l,j)=>'<text x="4" y="'+(rowY(j)+22)+'" class="plabel">'+l+'</text>').join('');
-  return '<svg class="pyramid" viewBox="0 0 735 '+(rowY(J)+BH+8)+'" role="group" aria-label="'+tr('Haar pyramid','Пирамида Хаара')+'">'+out+'</svg>';
+  out+=labels.map((l,j)=>'<text x="4" y="'+(rowY(j)+22)+'" class="plabel">'+l+'</text>').join('')+'<text x="4" y="'+(ry+22)+'" class="plabel">'+tr('synthesis','синтез')+'</text>';
+  return '<svg class="pyramid" viewBox="0 0 790 '+(ry+BH+6)+'" role="group" aria-label="'+(kind==='haar'?tr('Haar pyramid','Пирамида Хаара'):tr('Beg–Aamir pyramid','Пирамида Бега–Аамира'))+'">'+out+'</svg>';
+}
+// Text for the selection in one pyramid; every number comes from filterBank.
+function pyramidText(kind, xs, res, sel, weights) {
+  const bank=exBanks[kind](), N=xs.length, J=res.details.length, name=(p,j,k)=>p+subDigits(j)+'['+k+']', n=v=>f2(v).replace(/\.00$/,'');
+  if (sel.j===0) {
+    const i=sel.k, parts=[];
+    let fed=new Set([i]);
+    for (let j=1;j<=J;j++) {const m=N/2**(j-1), next=[];
+      for (let k=0;k<m/2;k++) if (exInputs(bank,j,k,m).some(q=>fed.has(q.index))) next.push(k);
+      parts.push(tr('level','уровень')+' '+j+': k = '+next.join(', ')); fed=new Set(next);}
+    const role=kind==='haar'?tr('is paired with','образует пару с')+' x['+(i^1)+'] = '+n(xs[i^1]):i%2===0?tr('is the centre of a₁['+i/2+']','— центр a₁['+i/2+']'):tr('is a neighbour of two centres, x['+((i+N-1)%N)+'] and x['+((i+1)%N)+']','— сосед двух центров, x['+((i+N-1)%N)+'] и x['+((i+1)%N)+']');
+    return 'x['+i+'] = '+n(xs[i])+' '+role+'. '+tr('It feeds','Он входит в')+' '+parts.join(' · ');
+  }
+  const {j,k}=sel, prev=j===1?xs:res.approximations[j-2], m=prev.length, inName=q=>j===1?'x['+q+']':name('a',j-1,q);
+  const a=res.approximations[j-1][k], d=res.details[j-1][k], ins=exInputs(bank,j,k,m).map(q=>q.index);
+  let lines;
+  if (kind==='haar') {
+    const [p,q]=ins;
+    lines=[name('a',j,k)+' = ('+inName(p)+' + '+inName(q)+')/√2 = ('+n(prev[p])+' + '+n(prev[q])+')/√2 = '+f2(a),
+      name('d',j,k)+' = ('+inName(p)+' − '+inName(q)+')/√2 = ('+n(prev[p])+' − '+n(prev[q])+')/√2 = '+f2(d)];
+  } else {
+    const [l,c,r]=ins, mean='('+inName(l)+' + '+inName(r)+')/2', mv='('+n(prev[l])+' + '+n(prev[r])+')/2';
+    lines=[name('a',j,k)+' = ('+inName(c)+' + '+mean+')/√2 = ('+n(prev[c])+' + '+mv+')/√2 = '+f2(a),
+      name('d',j,k)+' = ('+inName(c)+' − '+mean+')/√2 = ('+n(prev[c])+' − '+mv+')/√2 = '+f2(d)];
+  }
+  const used=weights.map((w,i)=>[i,w]).filter(([,w])=>Math.abs(w)>1e-12), total=weights.reduce((t,w)=>t+w,0);
+  lines.push(tr('Weights on the samples','Веса на отсчётах')+' ('+name(sel.part,j,k)+'): '+used.map(([i,w])=>'x['+i+']·'+(w<0?'('+f3(w)+')':f3(w))).join(' + ')+' · '+used.length+' '+tr('of','из')+' '+N+' '+tr('samples','отсчётов')+' · Σw = '+f3(total)+
+    (sel.part==='a'?' = (√2)'+(j>1?'^'+j:'')+' → '+tr('a weighted local average','взвешенное локальное среднее'):' → '+tr('constants cancel','константы сокращаются')));
+  return lines.join('<br>');
 }
 // Haar pair versus the Beg–Aamir triangular neighbourhood for detail d1[k].
 function pairFigure(xs, k) {
@@ -330,27 +394,26 @@ function pairFigure(xs, k) {
   return '<svg class="pairfig" viewBox="0 0 420 170" role="img" aria-label="'+tr('Haar pair and triangular neighbourhood','Пара Хаара и треугольная окрестность')+'">'+g+'</svg>';
 }
 function drawDWTExample() {
-  const xs=state.exSamples, res=filterBank(xs,'haar',3), sel=state.exSel;
-  $('dwtPyramid').innerHTML=pyramidSVG(xs,res,sel);
-  const r2=Math.SQRT2, name=(p,j,k)=>p+subDigits(j)+'['+k+']';
-  let text;
-  if (sel.j===0) {
-    const i=sel.k, k=i>>1;
-    text='x['+i+'] = '+f2(xs[i])+' '+tr('is paired with','образует пару с')+' x['+(i^1)+'] = '+f2(xs[i^1])+': '+name('a',1,k)+' = '+f2(res.approximations[0][k])+', '+name('d',1,k)+' = '+f2(res.details[0][k])+'. '+
-      tr('Highlighted: every coefficient this sample feeds, one pair per level.','Подсвечены все коэффициенты, в которые входит этот отсчёт, по одной паре на уровень.');
-  } else {
-    const {j,k}=sel, inName=j===1?['x['+2*k+']','x['+(2*k+1)+']']:[name('a',j-1,2*k),name('a',j-1,2*k+1)];
-    const inVal=j===1?[xs[2*k],xs[2*k+1]]:[res.approximations[j-2][2*k],res.approximations[j-2][2*k+1]];
-    const a=res.approximations[j-1][k], d=res.details[j-1][k], first=k*2**j, last=(k+1)*2**j-1;
-    const block=xs.slice(first,last+1), mean=block.reduce((s,v)=>s+v,0)/block.length;
-    text=name('a',j,k)+' = ('+inName[0]+' + '+inName[1]+')/√2 = ('+f2(inVal[0])+' + '+f2(inVal[1])+')/√2 = '+f2(a)+'<br>'+
-      name('d',j,k)+' = ('+inName[0]+' − '+inName[1]+')/√2 = ('+f2(inVal[0])+' − '+f2(inVal[1])+')/√2 = '+f2(d)+'<br>'+
-      tr('Covers','Охватывает')+' x['+first+'…'+last+']: '+name('a',j,k)+' / (√2)'+(j>1?'^'+j:'')+' = '+f2(a/r2**j)+' = '+tr('mean of the block','среднее блока')+' '+f2(mean)+
-      (j<3?' · '+tr('Level','Уровень')+' '+(j+1)+' '+tr('pairs it with','объединяет его с')+' '+name('a',j,k^1)+'.':'');
+  const xs=state.exSamples, J=Math.min(3,Math.max(1,state.exLevels)), N=xs.length;
+  if (state.exSel.j>J) state.exSel={j:J,k:state.exSel.k*2**(state.exSel.j-J)>>0,part:state.exSel.part};
+  const sel=state.exSel;
+  for (const [kind,box,textId] of [['haar','dwtPyramid','dwtPyramidText'],['fuzzy','dwtPyramidFuzzy','dwtFuzzyText']]) {
+    const res=filterBank(xs,kind,J,'triangular'), weights=sel.j>0?exWeights(kind,N,J,sel):null;
+    $(box).innerHTML=pyramidSVG(kind,xs,res,sel,weights);
+    $(textId).innerHTML=pyramidText(kind,xs,res,sel,weights)+'<br>'+tr('Synthesis','Синтез')+': ‖x − x̂‖/‖x‖ = '+relError(res.error);
+    if (kind==='fuzzy') {
+      const odd=xs.map((_,i)=>i).filter(i=>i%2), even=xs.map((_,i)=>i).filter(i=>i%2===0);
+      const evenOK=even.every(i=>Math.abs(res.reconstruction[i]-xs[i])<1e-9), oddBad=odd.filter(i=>Math.abs(res.reconstruction[i]-xs[i])>1e-9);
+      const inner=oddBad.filter(i=>i>=2&&i<=N-3), ex=inner.length?inner[0]:oddBad[0];
+      $('dwtFuzzyLoss').innerHTML=(J===1?tr('Where the information goes: with one level the even samples come back exactly'+(evenOK?'':' (here not all)')+', but every odd sample is replaced by a triangular average of the odd samples around it, x̂[n] = (x[n−2] + 2·x[n] + x[n+2])/4.','Куда уходит информация: при одном уровне чётные отсчёты возвращаются точно'+(evenOK?'':' (здесь не все)')+', а каждый нечётный отсчёт заменяется треугольным средним соседних нечётных: x̂[n] = (x[n−2] + 2·x[n] + x[n+2])/4.')+
+        (ex!==undefined?' '+tr('For example','Например')+', x̂['+ex+'] = ('+f2(xs[(ex+N-2)%N])+' + 2·'+f2(xs[ex])+' + '+f2(xs[(ex+2)%N])+')/4 = '+f2(res.reconstruction[ex])+' '+tr('instead of','вместо')+' '+f2(xs[ex])+'.':''):
+        tr('Where the information goes: at every level the odd positions are smoothed in the same way, so the errors add up; red boxes in the synthesis row differ from the input. Set Levels to 1 to see the rule for one level.','Куда уходит информация: на каждом уровне нечётные позиции сглаживаются так же, и ошибки накапливаются; красные блоки в строке синтеза отличаются от входа. Поставьте «Уровни» = 1, чтобы увидеть правило для одного уровня.'))+
+        (J===1&&oddBad.length&&!inner.length?' '+tr('Inside the series the odd samples already equal that average (a straight line), so only the edges differ: the periodic wrap joins x['+(N-1)+'] to x[0] and creates a jump.','Внутри ряда нечётные отсчёты уже равны этому среднему (прямая), поэтому отличаются только края: периодическое продолжение соединяет x['+(N-1)+'] с x[0] и создаёт скачок.'):'')+
+        (oddBad.length===0?' '+tr('With these samples nothing is lost: the odd samples already equal the triangular average of their odd neighbours (for example, a straight line).','С этими отсчётами ничего не теряется: нечётные отсчёты уже равны треугольному среднему нечётных соседей (например, на прямой).'):'');
+    }
   }
-  $('dwtPyramidText').innerHTML=text;
   // Comparison at level 1: the pair under the selection.
-  const k1=sel.j===0?sel.k>>1:sel.k*2**(sel.j-1), c=2*k1, N=xs.length, at=i=>xs[((i%N)+N)%N];
+  const k1=sel.j===0?sel.k>>1:sel.k*2**(sel.j-1), c=2*k1, at=i=>xs[((i%N)+N)%N];
   const haar=coefficientContributions(xs,waveletBank('haar').analysis[1],k1).sum;
   const ba=coefficientContributions(xs,waveletBank('fuzzy','triangular').analysis[1],k1).sum;
   const mean=(at(c-1)+at(c+1))/2, v=f2, n=t=>v(t).replace(/\.00$/,'');
@@ -360,6 +423,7 @@ function drawDWTExample() {
       tr('How different is '+n(at(c))+' from '+n(at(c+1))+'?','Насколько '+n(at(c))+' отличается от '+n(at(c+1))+'?')+'</p>'+
     '<p><i class="swatch" style="background:'+FZ+'"></i><b>'+tr('Beg–Aamir, triangular','Бег–Аамир, треугольный')+'</b> · d₁['+k1+'] = (x['+c+'] − (x['+(c-1)+'] + x['+(c+1)+'])/2)/√2 = ('+n(at(c))+' − ('+n(at(c-1))+' + '+n(at(c+1))+')/2)/√2 = <b>'+f3(ba)+'</b><br>'+
       tr('How much does '+n(at(c))+' differ from the average of its two neighbours, '+n(at(c-1))+' and '+n(at(c+1))+' (= '+n(mean)+')?','Насколько '+n(at(c))+' отличается от среднего двух соседей, '+n(at(c-1))+' и '+n(at(c+1))+' (= '+n(mean)+')?')+'</p>'+
+    '<p class="pair-note">'+tr('Approximations follow the same logic','Аппроксимации устроены так же')+': '+tr('Haar','Хаар')+' a₁['+k1+'] = ('+n(at(c))+' + '+n(at(c+1))+')/√2 = '+f3(coefficientContributions(xs,waveletBank('haar').analysis[0],k1).sum)+' ('+tr('pair average','среднее пары')+' · √2), Beg–Aamir a₁['+k1+'] = ('+n(at(c))+' + '+n(mean)+')/√2 = '+f3(coefficientContributions(xs,waveletBank('fuzzy','triangular').analysis[0],k1).sum)+' ('+tr('centre and neighbour mean','центр и среднее соседей')+').</p>'+
     '<p class="pair-note">'+tr('Hence the different numbers for one signal','Отсюда разные числа для одного сигнала')+': '+f3(haar)+' '+tr('and','и')+' '+f3(ba)+'. '+
       tr('In Haar, x['+(c-1)+'] = '+n(at(c-1))+' belongs to the previous pair (x['+(c-2)+'], x['+(c-1)+']) and is never compared with '+n(at(c))+'.','У Хаара x['+(c-1)+'] = '+n(at(c-1))+' принадлежит предыдущей паре (x['+(c-2)+'], x['+(c-1)+']) и никогда не сравнивается с '+n(at(c))+'.')+
       (k1===0?' '+tr('At k = 0 the left neighbour wraps around periodically: x[−1] = x['+(N-1)+'].','При k = 0 левый сосед берётся периодически: x[−1] = x['+(N-1)+'].'):'')+
@@ -801,8 +865,8 @@ $('main').addEventListener('keydown',event=>{if((event.key==='Enter'||event.key=
 // Haar pyramid selection (click, Enter or Space); focus returns to the redrawn box.
 function selectPyramid(target) {
   const el=target.closest?.('[data-pyr]'); if(!el||page()!=='dwt') return false;
-  const [j,k,part]=el.dataset.pyr.split('-'); state.exSel={j:Number(j),k:Number(k),part};
-  drawDWTExample(); document.querySelector('[data-pyr="'+el.dataset.pyr+'"]')?.focus({preventScroll:true}); return true;
+  const [j,k,part]=el.dataset.pyr.split('-'), bank=el.closest('[data-bank]')?.dataset.bank; state.exSel={j:Number(j),k:Number(k),part};
+  drawDWTExample(); document.querySelector('[data-bank="'+bank+'"] [data-pyr="'+el.dataset.pyr+'"]')?.focus({preventScroll:true}); return true;
 }
 $('main').addEventListener('keydown',event=>{
   if((event.key==='Enter'||event.key===' ')&&selectPyramid(event.target)) {event.preventDefault();return;}
