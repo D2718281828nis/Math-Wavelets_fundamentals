@@ -396,6 +396,15 @@ export function filterBank(x, kind, stages, shape = 'triangular') {
   };
 }
 
+// Inverse of filterBank for edited coefficients: details[j] belongs to level
+// j + 1. Used to rebuild one level (a component D_j) or one coefficient.
+export function dwtSynthesize(approx, details, kind, shape = 'triangular') {
+  const bank = waveletBank(kind, shape);
+  let out = approx;
+  for (let j = details.length - 1; j >= 0; j--) out = synthesisStep(out, details[j], bank.synthesis);
+  return out;
+}
+
 // |H(w)|^2 and |G(w)|^2 of the analysis pair on [0, pi]. For the fuzzy bank,
 // low + high is the left side of Beg–Aamir Eq. (35) and should equal 2.
 export function bankResponse(kind, shape = 'triangular', points = 181) {

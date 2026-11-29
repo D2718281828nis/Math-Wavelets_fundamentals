@@ -44,6 +44,7 @@ export function theoryPage(tr) {
       d_1[k]=\\frac{x[2k]-x[2k+1]}{\\sqrt2}\\quad\\text{(Haar)}.\\]</div>
       <p>${tr('Haar gives exact block averages and differences; Daubechies and Symlet filters trade compact support, vanishing moments and symmetry [3]. The synchronized plots reconstruct a selected band onto the original sample grid with periodic boundaries.', 'Хаар вычисляет точные блочные суммы и разности; фильтры Добеши и симлеты по-разному сочетают компактный носитель, число нулевых моментов и симметрию [3]. Синхронные графики восстанавливают выбранную полосу на исходной сетке с периодическими граничными условиями.')}</p>
       ${experiment('stack', tr('Inspect DWT bands', 'Исследовать полосы DWT'))}
+      ${experiment('dwt', tr('Walk through the Haar pyramid and the DWT tiling of a time series', 'Пройти пирамиду Хаара и мозаику DWT временного ряда'))}
     </article>
 
     <article class="card theory-section" id="theory-fuzzy">

@@ -1,6 +1,6 @@
-import {rate, size, signal, spectrum, dft, dftExample, inverseDFT, fuzzySignal, bankSignal, filterTerms, coefficientContributions, fuzzyAnalysis, filterBank, bankResponse, waveletBank, fuzzyImage, filterBank2D, fuzzyTimeSeries, seriesFig5, fig5Tree, fuzzyMRA, modwtMRA, varianceBreakTest, haar, cwtPower, scaleHz, hilbert, butterBandpass, Detrending, fastICA, rms} from './dsp.js';
+import {rate, size, signal, spectrum, dft, dftExample, inverseDFT, fuzzySignal, bankSignal, filterTerms, coefficientContributions, dwtSynthesize, fuzzyAnalysis, filterBank, bankResponse, waveletBank, fuzzyImage, filterBank2D, fuzzyTimeSeries, seriesFig5, fig5Tree, fuzzyMRA, modwtMRA, varianceBreakTest, haar, cwtPower, scaleHz, hilbert, butterBandpass, Detrending, fastICA, rms} from './dsp.js';
 import {stackPanel, drawStack} from './stack.js';
-import {lines, stems, sequence, heat, bars, mosaic, matrix, colors, waveArt} from './charts.js';
+import {lines, stems, sequence, tiling, heat, bars, mosaic, matrix, colors, waveArt} from './charts.js';
 import {theoryPage} from './theory.js';
 
 const $ = id => document.getElementById(id);
@@ -15,7 +15,11 @@ const state = {source:'tone',freq:8,channel:'Fp1-G2',level:3,min:3,max:48,low:5,
   fuzzyBasis:'triangular',fuzzyNodes:32,fuzzyNoise:0.1,
   fuzzyMode:'ftransform',fuzzyWavelet:'haar',fuzzyStages:2,fuzzySeries:'break',fuzzyLevels:4,
   fuzzyFlow:'seasonal',fuzzyBlock:'32',fuzzyStep:4,fuzzyNode:'x21',
-  bankSignal:'noisy',bankCompare:'legall',bankK:5,bankView:'fuzzy'};
+  bankSignal:'noisy',bankCompare:'legall',bankK:5,bankView:'fuzzy',
+  exSamples:[3,5,4,2,6,4,7,9],exSel:{j:1,k:2,part:'d'},
+  dwtSeries:'seasonal',dwtWavelet:'haar',dwtLevels:5,dwtRow:1,dwtT:101};
+// Worked-example presets of the DWT page (8 samples, 3 Haar levels).
+const exPresets={pairs:[3,5,4,2,6,4,7,9],ramp:[0,1,2,3,4,5,6,7],stepIn:[1,1,1,7,7,7,7,7],stepBetween:[1,1,1,1,7,7,7,7]};
 const paths = {
   stack:'M3 5h5l2-3 3 6 2-3h6 M3 12h18 M3 19h4l2-3 3 5 3-4 2 2h4',
   explore:'M2 12h3l2-7 4 14 3-12 3 7 2-2h3', scales:'M3 8l9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5',
@@ -23,16 +27,18 @@ const paths = {
   filter:'M3 18h4l3-12h4l3 12h4', hilbert:'M2 13q5-13 10 0t10 0 M2 8q10-10 20 0',
   detrend:'M3 18l6-8 4 4 8-10 M3 21h18', theory:'M3 4q5-1 9 2 4-3 9-2v14q-5-1-9 2-4-3-9-2z M12 6v14',
   spectrum:'M3 19v-3m4 3v-7m4 7V4m4 15V9m4 10v-5', file:'M5 3h10l4 4v14H5z M14 3v6h5 M8 13h7 M8 16h5',
-  wave:'M2 13h3l2-3 2 5 3-12 3 18 2-10 2 2h3'
+  wave:'M2 13h3l2-3 2 5 3-12 3 18 2-10 2 2h3',
+  dwt:'M3 4h18 M3 10h8m2 0h8 M3 16h4m2 0h4m2 0h4m2 0h4 M3 21h18'
 };
 const icon = name => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+(paths[name]||paths.wave)+'"/></svg>';
-const pages = ['explore','dft','stack','scales','fuzzy','ica','filter','hilbert','detrend','theory'];
+const pages = ['explore','dft','stack','dwt','scales','fuzzy','ica','filter','hilbert','detrend','theory'];
 function page() {const name=location.hash.slice(1);return pages.includes(name)?name:'explore';}
 function names() {return {
   stack:tr('Synchronized plots','Синхронные графики'),
   explore:tr('Transform explorer','Обзор преобразований'), scales:tr('Wavelet scales','Масштабы вейвлета'),
   dft:tr('Discrete Fourier transform','Дискретное преобразование Фурье'),
   fuzzy:tr('Fuzzy wavelets','Нечёткие вейвлеты'),
+  dwt:tr('DWT on time series','DWT для временных рядов'),
   ica:tr('Independent components','Независимые компоненты'),filter:tr('Band-pass filter','Полосовой фильтр'),
   hilbert:tr('Hilbert envelope','Огибающая Гильберта'),detrend:tr('Detrending','Удаление тренда'),theory:tr('Theory and sources','Теория и источники')
 };}
@@ -40,6 +46,7 @@ function subtitles() {return {
   stack:tr('Follow a signal through the scalogram and discrete wavelet decomposition on one time axis.', 'Проследите сигнал на скейлограмме и в дискретном вейвлет-разложении на общей оси времени.'),
   explore:tr('Explore one signal in time, frequency and wavelet space.','Исследуйте один сигнал во времени, по частотам и по масштабам.'),
   dft:tr('Compare coherent tones, spectral leakage and a rectangular pulse; inspect amplitude, phase and complex coefficients.', 'Сравните когерентные гармоники, спектральную утечку и прямоугольный импульс; изучите амплитуду, фазу и комплексные коэффициенты.'),
+  dwt:tr('Follow pairs of samples through the Haar pyramid, then see where every DWT coefficient of a real time series sits in time and scale.','Проследите пары отсчётов в пирамиде Хаара, а затем посмотрите, где во времени и по масштабу находится каждый коэффициент DWT реального временного ряда.'),
   fuzzy:tr('Build a fuzzy partition, run the Beg–Aamir fuzzy wavelet filter bank in one and two dimensions, decompose a time series, and compare every step with an ordinary wavelet.', 'Постройте нечёткое разбиение, примените банк нечётких вейвлет-фильтров Бега–Аамира в одном и двух измерениях, разложите временной ряд и сравните каждый шаг с обычным вейвлетом.'),
   scales:tr('Change the scale interval and follow the same event across both scalograms.','Меняйте диапазон масштабов и сравнивайте одно событие на двух скейлограммах.'),
   ica:tr('Separate two observed channels into statistically independent components.','Разложите два наблюдаемых канала на статистически независимые компоненты.'),
@@ -50,7 +57,7 @@ function subtitles() {return {
 };}
 let sourceChosen=false;
 let eeg, eegError=false, cachedKey='', cachedPower, cachedPeak;
-const unit = k => ({freq:hz(),dftFreq1:hz(),dftFreq2:hz(),low:hz(),high:hz(),mix:'',min:'',max:'',level:'',order:'',drift:'',depth:'',fuzzyNodes:'',fuzzyNoise:'',fuzzyStages:'',fuzzyLevels:'',fuzzyStep:'',bankK:''})[k];
+const unit = k => ({freq:hz(),dftFreq1:hz(),dftFreq2:hz(),low:hz(),high:hz(),mix:'',min:'',max:'',level:'',order:'',drift:'',depth:'',fuzzyNodes:'',fuzzyNoise:'',fuzzyStages:'',fuzzyLevels:'',fuzzyStep:'',bankK:'',dwtLevels:'',dwtRow:'',dwtT:''})[k];
 function slider(key,label,min,max,step=1) {
   return '<label class="control">'+label+' <input type="range" data-value="'+key+'" aria-label="'+label+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+state[key]+'"><output data-output="'+key+'">'+state[key]+' '+unit(key)+'</output></label>';
 }
@@ -237,13 +244,174 @@ function fuzzyView() {
     card('fuzzy-detail',tr('Detail between two resolutions','Деталь между двумя разрешениями'),tr('Fine approximation minus coarse approximation. This difference of approximations is a multiresolution illustration; the Beg–Aamir filter bank itself is in the “1-D filter bank” tab.','Тонкая аппроксимация минус грубая. Эта разность аппроксимаций иллюстрирует многомасштабный анализ; сам банк фильтров Бега–Аамира — во вкладке «Банк фильтров 1-D».'),{foot:'<a class="stack-link" href="#theory">'+tr('Read the distinction in the theory section','Подробнее о различии в теории')+' →</a>'})+
     instruction(tr('Reduce the node count and observe smoothing near the 6 Hz transition. Then compare triangular and Gaussian partitions at zero noise.','Уменьшите число узлов и проследите сглаживание около перехода на 6 Гц. Затем сравните треугольное и гауссово разбиения без шума.'));
 }
-const views={explore:overview,dft:dftView,stack:()=>source()+stackPanel(tr,state.source==='eeg'),scales:scaleView,fuzzy:fuzzyView,ica:icaView,filter:filterView,hilbert:hilbertView,detrend:detrendView,theory:()=>theoryPage(tr)};
+
+// ---------------------------------------------------------------------------
+// DWT on time series: a worked Haar pyramid and a time-scale tiling.
+// ---------------------------------------------------------------------------
+const subDigits = n => String(n).split('').map(d=>'₀₁₂₃₄₅₆₇₈₉'[d]).join('');
+const f2 = v => {const t=v.toFixed(2); return (/^-0\.0+$/.test(t)?t.slice(1):t).replace('-','−');};
+const f3 = v => {const t=v.toFixed(3); return (/^-0\.0+$/.test(t)?t.slice(1):t).replace('-','−');};
+function dwtView() {
+  const inputs=state.exSamples.map((v,i)=>'<label class="sample-input"><span>x['+i+']</span><input type="number" step="1" min="-99" max="99" data-sample="'+i+'" value="'+v+'" aria-label="x['+i+']"></label>').join('');
+  const presets=[['pairs',tr('Example 2, 6, 4','Пример 2, 6, 4')],['ramp',tr('Ramp','Линейный рост')],['stepIn',tr('Step inside a pair','Скачок внутри пары')],['stepBetween',tr('Step between pairs','Скачок между парами')]]
+    .map(([k,l])=>'<button type="button" data-preset="'+k+'" aria-pressed="'+(String(state.exSamples)===String(exPresets[k]))+'">'+l+'</button>').join('');
+  const unitName=state.dwtSeries==='usdrub'?tr('weeks','нед.'):tr('samples','отсч.');
+  return '<section class="card panel"><div class="cardhead">'+icon('dwt')+'<h2>'+tr('How Haar walks through a series','Как Хаар проходит по ряду')+'</h2><span class="meta">8 '+tr('samples','отсчётов')+' · 3 '+tr('levels','уровня')+'</span></div>'+
+    '<p class="desc">'+tr('Haar never looks at a sample alone: x[2k] is paired with x[2k+1]. In the example 3, 5, 4, 2, 6, 4, 7, 9, the value x[3] = 2 is used together with x[2] = 4, not with its right neighbour 6. From each pair, we obtain one approximation and one detail. At the next level, Haar repeats the same operation on pairs of approximation coefficients.','Хаар никогда не смотрит на отсчёт отдельно: x[2k] образует пару с x[2k+1]. В примере 3, 5, 4, 2, 6, 4, 7, 9 значение x[3] = 2 используется вместе с x[2] = 4, а не с правым соседом 6. Из каждой пары получаются одна аппроксимация и одна деталь. На следующем уровне Хаар повторяет ту же операцию над парами коэффициентов аппроксимации.')+'</p>'+
+    '<div class="controls"><div class="sample-inputs">'+inputs+'</div><div class="segments">'+presets+'</div></div>'+
+    '<p class="hint-line">'+tr('Click a box or press Enter on it: a sample shows the coefficients it feeds, a coefficient shows the pair it came from. Edit the samples to change every number.','Нажмите на блок или клавишу Enter: для отсчёта видно, в какие коэффициенты он входит, для коэффициента — из какой пары он получен. Измените отсчёты, и все числа пересчитаются.')+'</p>'+
+    '<div class="pyramid-wrap" id="dwtPyramid"></div><p class="readout" id="dwtPyramidText" aria-live="polite"></p>'+
+    '<h3 class="subhead">'+tr('One signal, two different details','Один сигнал — две разные детали')+'</h3>'+
+    '<div class="pair-compare"><div id="dwtPairFig"></div><div id="dwtPairText"></div></div></section>'+
+    '<section class="card source"><h2>'+tr('Apply it to a time series','Применить к временному ряду')+'</h2>'+
+    buttons('dwtSeries',[['seasonal',tr('Trend + season + spike','Тренд + сезон + пик')],['break',tr('AR(1) with variance break','AR(1) со сменой дисперсии')],['usdrub',tr('USD/RUB weekly (log)','USD/RUB, недели (log)'),!rates]])+
+    '<span class="metrics">N = 1024 · '+tr('periodic boundary','периодическая граница')+'</span><div class="controls">'+
+    group(tr('Wavelet','Вейвлет'),buttons('dwtWavelet',Object.entries(waveletNames())))+slider('dwtLevels',tr('Levels J','Уровни J'),1,6)+'</div></section>'+
+    (ratesError?'<p class="notice">'+tr('The USD/RUB series could not be loaded.','Не удалось загрузить ряд USD/RUB.')+'</p>':'')+
+    '<section class="card panel"><div class="cardhead">'+icon('scales')+'<h2>'+tr('Time–scale tiling of the DWT','Мозаика DWT: время и масштаб')+'</h2><span class="meta" id="dwtTileTag"></span></div>'+
+    '<p class="desc">'+tr('Each row is one level; each tile is one coefficient placed over the samples it summarizes. Level j has N/2<sup>j</sup> tiles of 2<sup>j</sup> samples, so coarse levels see longer periods with fewer, wider tiles. Green is positive, orange negative, white near zero (scaled per row). The outlined tiles all cover the time cursor.','Каждая строка — один уровень, каждая плитка — один коэффициент над отсчётами, которые он описывает. На уровне j N/2<sup>j</sup> плиток по 2<sup>j</sup> отсчётов: грубые уровни видят более длинные периоды меньшим числом широких плиток. Зелёный — положительное значение, оранжевый — отрицательное, белый — около нуля (масштаб по строке). Обведённые плитки накрывают курсор времени.')+'</p>'+
+    '<div class="controls">'+slider('dwtRow',tr('Row','Строка'),1,7)+slider('dwtT',tr('Time cursor','Курсор времени'),0,1023)+'</div>'+
+    '<canvas id="dwt-tiling" class="chart tiling" tabindex="0" role="img" aria-describedby="dwtTileText" aria-label="'+tr('DWT tiling. Arrow keys: left and right move by one tile, up and down change the row.','Мозаика DWT. Стрелки влево и вправо — на одну плитку, вверх и вниз — смена строки.')+'"></canvas>'+
+    '<p class="readout" id="dwtTileText" aria-live="polite"></p><p class="readout" id="dwtCone"></p></section>'+
+    '<div class="grid">'+card('dwt-coef',tr('One coefficient back in time','Один коэффициент во времени'),tr('Synthesis of the selected coefficient alone (its atom times its value) next to the whole level. The shaded band is the tile; the atom of a longer filter reaches beyond it.','Синтез одного выбранного коэффициента (атом, умноженный на значение) рядом со всем уровнем. Полоса — плитка; атом длинного фильтра выходит за её пределы.'),{grid:true,foot:swatches([[tr('Level component','Компонента уровня'),FZ],[tr('Selected coefficient only','Только выбранный коэффициент'),OW]])+readout('dwtCoefText')})+
+    card('dwt-component',tr('Additive component of the selected row','Аддитивная компонента выбранной строки'),tr('Synthesis with all other levels set to zero. The components add up to the series: x = D<sub>1</sub> + … + D<sub>J</sub> + A<sub>J</sub>.','Синтез при обнулённых остальных уровнях. Компоненты в сумме дают ряд: x = D<sub>1</sub> + … + D<sub>J</sub> + A<sub>J</sub>.'),{grid:true,foot:readout('dwtCompText')})+'</div>'+
+    card('dwt-energy',tr('Energy per level','Энергия по уровням'),tr('Share of coefficient energy in every row. For an orthonormal wavelet the shares add up to the energy of the series (Parseval).','Доля энергии коэффициентов в каждой строке. Для ортонормированного вейвлета доли в сумме дают энергию ряда (Парсеваль).'),{foot:readout('dwtEnergyText')})+
+    '<a class="stack-link" href="#theory-dwt">'+tr('Formulas in the theory section','Формулы в разделе теории')+' →</a>'+
+    instruction(tr('On the seasonal series, move the cursor to a spike (t = 5, 37, 69, …): it lights up d<sub>1</sub>–d<sub>2</sub> tiles at that moment only, while the 32-sample season spreads over d<sub>4</sub>–d<sub>5</sub> along the whole row. On the AR(1) series, the fine rows turn darker after t = 512, where the variance triples.','На сезонном ряду переместите курсор на пик (t = 5, 37, 69, …): он подсвечивает плитки d<sub>1</sub>–d<sub>2</sub> только в этот момент, а сезон с периодом 32 отсчёта распределяется по d<sub>4</sub>–d<sub>5</sub> вдоль всей строки. На ряду AR(1) мелкие уровни темнеют после t = 512, где дисперсия утраивается.'));
+}
+// Haar pyramid for the 8-sample worked example. Keys: s-i, a-j-k, d-j-k.
+function pyramidSVG(xs, res, sel) {
+  const J=res.details.length, BW=62, BH=36, rowY=j=>14+j*80;
+  const cxS=i=>80+85*i, cx=(j,k)=>80+85*(k*2**j+(2**j-1)/2);
+  const hot=new Set(), warm=new Set(), lines=new Set();
+  if (sel.j===0) for (let j=1;j<=J;j++){const k=sel.k>>j; hot.add('a-'+j+'-'+k); hot.add('d-'+j+'-'+k); lines.add(j+'-'+k);}
+  else {
+    const {j,k}=sel; lines.add(j+'-'+k);
+    for (let i=k*2**j;i<(k+1)*2**j;i++) warm.add('s-'+i);
+    if (j===1) {hot.add('s-'+2*k); hot.add('s-'+(2*k+1));} else {hot.add('a-'+(j-1)+'-'+2*k); hot.add('a-'+(j-1)+'-'+(2*k+1));}
+  }
+  const selKey=sel.j===0?'s-'+sel.k:sel.part+'-'+sel.j+'-'+sel.k;
+  const box=(key,x,y,name,value,data)=>{
+    const cls=key===selKey?'sel':hot.has(key)?'hot':warm.has(key)?'warm':'';
+    return '<g class="pbox '+key[0]+' '+cls+'" data-pyr="'+data+'" tabindex="0" role="button" aria-pressed="'+(key===selKey)+'" aria-label="'+name+' = '+f2(value)+'">'+
+      '<rect x="'+(x-BW/2)+'" y="'+y+'" width="'+BW+'" height="'+BH+'" rx="5"/><text x="'+x+'" y="'+(y+12)+'" class="pname">'+name+'</text><text x="'+x+'" y="'+(y+28)+'" class="pval">'+f2(value)+'</text></g>';
+  };
+  let out='';
+  for (let j=1;j<=J;j++) for (let k=0;k<xs.length/2**j;k++) {
+    const yTop=rowY(j), join=yTop-12, inX=j===1?[cxS(2*k),cxS(2*k+1)]:[cx(j-1,2*k)-34,cx(j-1,2*k+1)-34], inY=rowY(j-1)+BH;
+    out+='<path class="plink'+(lines.has(j+'-'+k)?' on':'')+'" d="M'+inX[0]+' '+inY+'L'+cx(j,k)+' '+join+'M'+inX[1]+' '+inY+'L'+cx(j,k)+' '+join+'M'+cx(j,k)+' '+join+'L'+(cx(j,k)-34)+' '+yTop+'M'+cx(j,k)+' '+join+'L'+(cx(j,k)+34)+' '+yTop+'"/>';
+  }
+  xs.forEach((v,i)=>{out+=box('s-'+i,cxS(i),rowY(0),'x['+i+']',v,'0-'+i+'-s');});
+  for (let j=1;j<=J;j++) for (let k=0;k<xs.length/2**j;k++) {
+    out+=box('a-'+j+'-'+k,cx(j,k)-34,rowY(j),'a'+subDigits(j)+'['+k+']',res.approximations[j-1][k],j+'-'+k+'-a');
+    out+=box('d-'+j+'-'+k,cx(j,k)+34,rowY(j),'d'+subDigits(j)+'['+k+']',res.details[j-1][k],j+'-'+k+'-d');
+  }
+  const labels=[tr('samples','отсчёты')].concat(Array.from({length:J},(_,j)=>tr('level','уровень')+' '+(j+1)));
+  out+=labels.map((l,j)=>'<text x="4" y="'+(rowY(j)+22)+'" class="plabel">'+l+'</text>').join('');
+  return '<svg class="pyramid" viewBox="0 0 735 '+(rowY(J)+BH+8)+'" role="group" aria-label="'+tr('Haar pyramid','Пирамида Хаара')+'">'+out+'</svg>';
+}
+// Haar pair versus the Beg–Aamir triangular neighbourhood for detail d1[k].
+function pairFigure(xs, k) {
+  const N=xs.length, at=i=>xs[((i%N)+N)%N], P=i=>34+40*(i+1);
+  const vals=Array.from({length:N+2},(_,i)=>at(i-1)), lo=Math.min(0,...vals), hi=Math.max(0,...vals), Y=v=>132-(v-lo)/((hi-lo)||1)*104;
+  const c=2*k, mean=(at(c-1)+at(c+1))/2;
+  let g='<line x1="16" x2="410" y1="'+Y(0)+'" y2="'+Y(0)+'" class="axis"/>';
+  g+='<rect x="'+(P(c)-16)+'" y="16" width="'+(P(c+1)-P(c)+32)+'" height="124" rx="5" class="haarpair"/>';
+  for (let i=-1;i<=N;i++) {
+    const ghost=i<0||i>=N, role=i===c?'centre':i===c+1||i===c-1?'nb':'';
+    g+='<line x1="'+P(i)+'" x2="'+P(i)+'" y1="'+Y(0)+'" y2="'+Y(at(i))+'" class="st '+role+(ghost?' ghost':'')+'"/><circle cx="'+P(i)+'" cy="'+Y(at(i))+'" r="3.4" class="st '+role+(ghost?' ghost':'')+'"/>';
+    g+='<text x="'+P(i)+'" y="160" class="tick">'+(ghost?'('+(((i%N)+N)%N)+')':i)+'</text>';
+    if(Math.abs(i-c)<=1) g+='<text x="'+P(i)+'" y="'+(Y(at(i))-8)+'" class="val">'+f2(at(i)).replace(/\.00$/,'')+'</text>';
+  }
+  g+='<line x1="'+(P(c-1)-8)+'" x2="'+(P(c+1)+8)+'" y1="'+Y(mean)+'" y2="'+Y(mean)+'" class="meanline"/>';
+  g+='<line x1="'+(P(c)+10)+'" x2="'+(P(c+1)+8)+'" y1="'+Y(at(c+1))+'" y2="'+Y(at(c+1))+'" class="haarref"/>';
+  g+='<line x1="'+(P(c)-7)+'" x2="'+(P(c)-7)+'" y1="'+Y(mean)+'" y2="'+Y(at(c))+'" class="arrow ba"/>';
+  g+='<line x1="'+(P(c)+7)+'" x2="'+(P(c)+7)+'" y1="'+Y(at(c+1))+'" y2="'+Y(at(c))+'" class="arrow haar"/>';
+  return '<svg class="pairfig" viewBox="0 0 420 170" role="img" aria-label="'+tr('Haar pair and triangular neighbourhood','Пара Хаара и треугольная окрестность')+'">'+g+'</svg>';
+}
+function drawDWTExample() {
+  const xs=state.exSamples, res=filterBank(xs,'haar',3), sel=state.exSel;
+  $('dwtPyramid').innerHTML=pyramidSVG(xs,res,sel);
+  const r2=Math.SQRT2, name=(p,j,k)=>p+subDigits(j)+'['+k+']';
+  let text;
+  if (sel.j===0) {
+    const i=sel.k, k=i>>1;
+    text='x['+i+'] = '+f2(xs[i])+' '+tr('is paired with','образует пару с')+' x['+(i^1)+'] = '+f2(xs[i^1])+': '+name('a',1,k)+' = '+f2(res.approximations[0][k])+', '+name('d',1,k)+' = '+f2(res.details[0][k])+'. '+
+      tr('Highlighted: every coefficient this sample feeds, one pair per level.','Подсвечены все коэффициенты, в которые входит этот отсчёт, по одной паре на уровень.');
+  } else {
+    const {j,k}=sel, inName=j===1?['x['+2*k+']','x['+(2*k+1)+']']:[name('a',j-1,2*k),name('a',j-1,2*k+1)];
+    const inVal=j===1?[xs[2*k],xs[2*k+1]]:[res.approximations[j-2][2*k],res.approximations[j-2][2*k+1]];
+    const a=res.approximations[j-1][k], d=res.details[j-1][k], first=k*2**j, last=(k+1)*2**j-1;
+    const block=xs.slice(first,last+1), mean=block.reduce((s,v)=>s+v,0)/block.length;
+    text=name('a',j,k)+' = ('+inName[0]+' + '+inName[1]+')/√2 = ('+f2(inVal[0])+' + '+f2(inVal[1])+')/√2 = '+f2(a)+'<br>'+
+      name('d',j,k)+' = ('+inName[0]+' − '+inName[1]+')/√2 = ('+f2(inVal[0])+' − '+f2(inVal[1])+')/√2 = '+f2(d)+'<br>'+
+      tr('Covers','Охватывает')+' x['+first+'…'+last+']: '+name('a',j,k)+' / (√2)'+(j>1?'^'+j:'')+' = '+f2(a/r2**j)+' = '+tr('mean of the block','среднее блока')+' '+f2(mean)+
+      (j<3?' · '+tr('Level','Уровень')+' '+(j+1)+' '+tr('pairs it with','объединяет его с')+' '+name('a',j,k^1)+'.':'');
+  }
+  $('dwtPyramidText').innerHTML=text;
+  // Comparison at level 1: the pair under the selection.
+  const k1=sel.j===0?sel.k>>1:sel.k*2**(sel.j-1), c=2*k1, N=xs.length, at=i=>xs[((i%N)+N)%N];
+  const haar=coefficientContributions(xs,waveletBank('haar').analysis[1],k1).sum;
+  const ba=coefficientContributions(xs,waveletBank('fuzzy','triangular').analysis[1],k1).sum;
+  const mean=(at(c-1)+at(c+1))/2, v=f2, n=t=>v(t).replace(/\.00$/,'');
+  $('dwtPairFig').innerHTML=pairFigure(xs,k1);
+  $('dwtPairText').innerHTML=
+    '<p><i class="swatch" style="background:'+OW+'"></i><b>'+tr('Haar','Хаар')+'</b> · d₁['+k1+'] = (x['+c+'] − x['+(c+1)+'])/√2 = ('+n(at(c))+' − '+n(at(c+1))+')/√2 = <b>'+f3(haar)+'</b><br>'+
+      tr('How different is '+n(at(c))+' from '+n(at(c+1))+'?','Насколько '+n(at(c))+' отличается от '+n(at(c+1))+'?')+'</p>'+
+    '<p><i class="swatch" style="background:'+FZ+'"></i><b>'+tr('Beg–Aamir, triangular','Бег–Аамир, треугольный')+'</b> · d₁['+k1+'] = (x['+c+'] − (x['+(c-1)+'] + x['+(c+1)+'])/2)/√2 = ('+n(at(c))+' − ('+n(at(c-1))+' + '+n(at(c+1))+')/2)/√2 = <b>'+f3(ba)+'</b><br>'+
+      tr('How much does '+n(at(c))+' differ from the average of its two neighbours, '+n(at(c-1))+' and '+n(at(c+1))+' (= '+n(mean)+')?','Насколько '+n(at(c))+' отличается от среднего двух соседей, '+n(at(c-1))+' и '+n(at(c+1))+' (= '+n(mean)+')?')+'</p>'+
+    '<p class="pair-note">'+tr('Hence the different numbers for one signal','Отсюда разные числа для одного сигнала')+': '+f3(haar)+' '+tr('and','и')+' '+f3(ba)+'. '+
+      tr('In Haar, x['+(c-1)+'] = '+n(at(c-1))+' belongs to the previous pair (x['+(c-2)+'], x['+(c-1)+']) and is never compared with '+n(at(c))+'.','У Хаара x['+(c-1)+'] = '+n(at(c-1))+' принадлежит предыдущей паре (x['+(c-2)+'], x['+(c-1)+']) и никогда не сравнивается с '+n(at(c))+'.')+
+      (k1===0?' '+tr('At k = 0 the left neighbour wraps around periodically: x[−1] = x['+(N-1)+'].','При k = 0 левый сосед берётся периодически: x[−1] = x['+(N-1)+'].'):'')+
+      ' <a href="#fuzzy">'+tr('Beg–Aamir bank in detail','Банк Бега–Аамира подробнее')+' →</a></p>';
+}
+function dwtSeries() {
+  if (state.dwtSeries==='usdrub'&&rates) return rates.close.slice(-1024).map(Math.log);
+  return fuzzyTimeSeries(state.dwtSeries==='usdrub'?'seasonal':state.dwtSeries);
+}
+function drawDWT() {
+  drawDWTExample();
+  const x=dwtSeries(), N=x.length, J=state.dwtLevels, kind=state.dwtWavelet, res=filterBank(x,kind,J);
+  const unitName=state.dwtSeries==='usdrub'&&rates?tr('weeks','нед.'):tr('samples','отсч.');
+  const row=Math.min(Math.max(state.dwtRow,1),J+1), t=Math.min(Math.max(state.dwtT,0),N-1);
+  state.dwtRow=row; state.dwtT=t;
+  const rs=document.querySelector('[data-value="dwtRow"]'); if(rs){rs.max=J+1; rs.value=row;}
+  const rowName=r=>r<=J?'d'+subDigits(r):'a'+subDigits(J);
+  const out=document.querySelector('[data-output="dwtRow"]'); if(out) out.value=rowName(row);
+  const rows=[...res.details.map((d,j)=>({label:'d'+(j+1),values:d})),{label:'a'+J,values:res.approx}];
+  const canvas=$('dwt-tiling'); canvas.style.height=(56+8+22+(J+1)*24)+'px';
+  tiling(canvas,rows,{series:x,cursor:t,selected:row-1});
+  const lev=Math.min(row,J), width=2**lev, k=Math.floor(t/width), value=rows[row-1].values[k];
+  const zero=v=>v.map(()=>0), zd=res.details.map(zero);
+  const only=(arr,i)=>arr.map((v,q)=>q===i?v:0);
+  const single=row<=J?dwtSynthesize(zero(res.approx),zd.map((d,j)=>j===row-1?only(res.details[j],k):d),kind):dwtSynthesize(only(res.approx,k),zd,kind);
+  const comp=row<=J?dwtSynthesize(zero(res.approx),zd.map((d,j)=>j===row-1?res.details[j]:d),kind):dwtSynthesize(res.approx,zd,kind);
+  const from=k*width, to=(k+1)*width-1, win=Math.min(N,Math.max(32,8*width));
+  const w0=Math.max(0,Math.min(N-win,Math.round((from+to)/2-win/2))), idx=Array.from({length:win},(_,i)=>w0+i);
+  sequence($('dwt-coef'),[idx.map(i=>comp[i]),idx.map(i=>single[i])],tr('Sample','Отсчёт'),amp(),{labels:idx.map(String),band:[from-w0,to-w0],colors:[FZ,OW]});
+  sequence($('dwt-component'),row<=J?[comp]:[x,comp],tr('Sample','Отсчёт'),amp(),{band:[from,to],colors:row<=J?[FZ]:[INK,FZ]});
+  const support=single.filter(v=>Math.abs(v)>1e-12).length;
+  const band=row<=J?tr('periods ≈ ','периоды ≈ ')+2**lev+'–'+2**(lev+1)+' '+unitName:tr('periods longer than ≈ ','периоды длиннее ≈ ')+2**(J+1)+' '+unitName;
+  $('dwtTileTag').textContent=waveletNames()[kind]+' · J = '+J;
+  $('dwtTileText').textContent=rowName(row)+'['+k+'] = '+f3(value)+' · '+tr('tile','плитка')+' t = '+from+'…'+to+' ('+width+' '+unitName+') · '+band+' · '+tr('cursor','курсор')+' t = '+t;
+  $('dwtCone').textContent=tr('Coefficients covering t = ','Коэффициенты над t = ')+t+': '+rows.map((r,ri)=>{const q=Math.floor(t/2**Math.min(ri+1,J));return r.label+'['+q+'] = '+f3(r.values[q]);}).join(' · ');
+  $('dwtCoefText').textContent=tr('The selected coefficient alone is non-zero on ','Один выбранный коэффициент отличен от нуля на ')+support+' '+unitName+' ('+tr('tile','плитка')+' '+width+') · max |c·ψ| = '+f3(Math.max(...single.map(Math.abs)));
+  const comps=rows.map((_,ri)=>ri<J?dwtSynthesize(zero(res.approx),zd.map((d,j)=>j===ri?res.details[j]:d),kind):dwtSynthesize(res.approx,zd,kind));
+  const additive=Math.max(...x.map((v,i)=>Math.abs(comps.reduce((s,c)=>s+c[i],0)-v)));
+  const variance=v=>{const m=v.reduce((s,a)=>s+a,0)/v.length;return v.reduce((s,a)=>s+(a-m)**2,0)/v.length;};
+  $('dwtCompText').textContent=(row<=J?'D':'A')+subDigits(lev)+': var = '+f3(variance(comp))+' ('+percent(variance(comp)/variance(x))+' '+tr('of var(x)','от var(x)')+') · max |ΣD + A − x| = '+additive.toExponential(1);
+  const energies=rows.map(r=>r.values.reduce((s,v)=>s+v*v,0)), total=energies.reduce((s,v)=>s+v,0);
+  $('dwt-energy').style.height='150px';
+  bars($('dwt-energy'),energies.map(e=>[100*e/total]),rows.map(r=>r.label),tr('% of energy','% энергии'),{colors:[OW]});
+  $('dwtEnergyText').textContent=rows.map((r,i)=>r.label+' '+percent(energies[i]/total)).join(' · ')+' · ‖c‖²/‖x‖² = '+res.energyRatio.toFixed(6);
+}
+const views={explore:overview,dft:dftView,stack:()=>source()+stackPanel(tr,state.source==='eeg'),scales:scaleView,dwt:dwtView,fuzzy:fuzzyView,ica:icaView,filter:filterView,hilbert:hilbertView,detrend:detrendView,theory:()=>theoryPage(tr)};
 function navigation() {
   const titles=names();
-  const groups=[[tr('Analysis','Анализ'),['explore','dft','stack','scales','fuzzy','ica']],[tr('Signal processing','Обработка сигналов'),['filter','hilbert','detrend']],[tr('Reference','Справка'),['theory']]];
+  const groups=[[tr('Analysis','Анализ'),['explore','dft','stack','dwt','scales','fuzzy','ica']],[tr('Signal processing','Обработка сигналов'),['filter','hilbert','detrend']],[tr('Reference','Справка'),['theory']]];
   $('navigation').innerHTML=groups.map(([group,keys])=>'<h2>'+group+'</h2>'+keys.map(k=>'<a class="navlink" href="#'+k+'" '+(page()===k?'aria-current="page"':'')+'>'+icon(k)+titles[k]+'</a>').join('')).join('');
   $('notebook').innerHTML=icon('file')+tr('Source notebook','Исходный ноутбук')+' ↗';
-  const notebookFile={dft:'example DFT discrete Fourier transform.ipynb',fuzzy:'example Fuzzy wavelet.ipynb'}[page()]||'wavelets-CWT-DWT-for-EEG-ECG.ipynb';
+  const notebookFile={dft:'example DFT discrete Fourier transform.ipynb',fuzzy:'example Fuzzy wavelet.ipynb',dwt:'example DWT discrete wavelet transform.ipynb'}[page()]||'wavelets-CWT-DWT-for-EEG-ECG.ipynb';
   $('notebook').href='https://github.com/D2718281828nis/Math-Wavelets_fundamentals/blob/main/'+encodeURI(notebookFile);
   $('toplabel').textContent=tr('Signal processing laboratory','Лаборатория обработки сигналов');
   $('en').setAttribute('aria-pressed',lang==='en');$('ru').setAttribute('aria-pressed',lang==='ru');
@@ -575,6 +743,7 @@ function draw() {
   if(k==='theory') return;
   if(k==='dft') {drawDFT();return;}
   if(k==='fuzzy') {drawFuzzy();return;}
+  if(k==='dwt') {drawDWT();return;}
   if(k==='ica') {drawICA();return;}
   const x=signal(state.source,state.freq,eeg?.channels[state.channel]);
   const specPlot=(id,series)=>lines($(id),series,rate/2,tr('Frequency (Hz)','Частота (Гц)'),amp(),{positive:true,includeEndpoint:true,fill:true});
@@ -629,8 +798,36 @@ function selectFlowNode(target) {
   requestDraw(); return true;
 }
 $('main').addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches?.('.figure5 [data-node]')&&selectFlowNode(event.target)) event.preventDefault();});
+// Haar pyramid selection (click, Enter or Space); focus returns to the redrawn box.
+function selectPyramid(target) {
+  const el=target.closest?.('[data-pyr]'); if(!el||page()!=='dwt') return false;
+  const [j,k,part]=el.dataset.pyr.split('-'); state.exSel={j:Number(j),k:Number(k),part};
+  drawDWTExample(); document.querySelector('[data-pyr="'+el.dataset.pyr+'"]')?.focus({preventScroll:true}); return true;
+}
+$('main').addEventListener('keydown',event=>{
+  if((event.key==='Enter'||event.key===' ')&&selectPyramid(event.target)) {event.preventDefault();return;}
+  if(event.target.id!=='dwt-tiling') return;
+  const J=state.dwtLevels, step=2**Math.min(state.dwtRow,J), moves={ArrowLeft:[0,-step],ArrowRight:[0,step],ArrowUp:[-1,0],ArrowDown:[1,0],Home:[0,-1e9],End:[0,1e9]}[event.key];
+  if(!moves) return; event.preventDefault();
+  state.dwtRow=Math.min(J+1,Math.max(1,state.dwtRow+moves[0])); state.dwtT=Math.min(1023,Math.max(0,state.dwtT+moves[1]));
+  syncDWTSliders(); requestDraw();
+});
+function syncDWTSliders() {
+  const t=document.querySelector('[data-value="dwtT"]'); if(t) t.value=state.dwtT;
+  const o=document.querySelector('[data-output="dwtT"]'); if(o) o.value=state.dwtT;
+}
+$('main').addEventListener('pointerdown',event=>{
+  const c=event.target; if(c.id!=='dwt-tiling'||!c._geo) return;
+  const g=c._geo, r=c.getBoundingClientRect(), px=event.clientX-r.left, py=event.clientY-r.top;
+  state.dwtT=Math.max(0,Math.min(g.N-1,Math.floor((px-g.left)/(g.right-g.left)*g.N)));
+  if(py>=g.rowTop) state.dwtRow=Math.min(g.rows,Math.floor((py-g.rowTop)/g.rowH)+1);
+  syncDWTSliders(); requestDraw();
+});
 $('main').addEventListener('click',event=>{
   if (selectFlowNode(event.target)) return;
+  if (selectPyramid(event.target)) return;
+  const preset=event.target.closest('[data-preset]');
+  if (preset) {state.exSamples=[...exPresets[preset.dataset.preset]]; render(); document.querySelector('[data-preset="'+preset.dataset.preset+'"]').focus({preventScroll:true}); return;}
   if (event.target.closest('.stack-link')) sourceChosen=true;
   // Ready-made scenario of the 1-D bank tab: a signal the Beg–Aamir bank loses.
   if (event.target.closest('[data-scenario="lost"]')) {
@@ -651,6 +848,12 @@ $('main').addEventListener('change',event=>{if(event.target.id==='channel'){stat
 let nextFrame;
 function requestDraw(){cancelAnimationFrame(nextFrame);nextFrame=requestAnimationFrame(draw);}
 $('main').addEventListener('input',event=>{
+  if (event.target.dataset.sample!==undefined) {
+    const v=Number(event.target.value);
+    if (event.target.value!==''&&Number.isFinite(v)) {state.exSamples[Number(event.target.dataset.sample)]=Math.max(-99,Math.min(99,v)); requestDraw();}
+    document.querySelectorAll('[data-preset]').forEach(b=>b.setAttribute('aria-pressed',String(state.exSamples)===String(exPresets[b.dataset.preset])));
+    return;
+  }
   const key=event.target.dataset.value;
   if(!key)return;
   if (key==='freq') sourceChosen=true;
@@ -681,6 +884,6 @@ async function loadRates() {
     const res=await fetch('./usdrub.json');if(!res.ok)throw Error(res.status);
     rates=await res.json();ratesError=false;
   } catch {ratesError=true;}
-  if(page()==='fuzzy') render();
+  if(page()==='fuzzy'||page()==='dwt') render();
 }
 render();loadEEG();loadRates();

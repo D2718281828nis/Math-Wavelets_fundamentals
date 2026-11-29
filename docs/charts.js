@@ -232,6 +232,11 @@ export function sequence(canvas, series, xLabel, yLabel, opts = {}) {
     ctx.fillStyle = '#c0783930';
     ctx.fillRect(xx(h) - Math.max(3, slot * 0.45), top, 2 * Math.max(3, slot * 0.45), bottom - top);
   }
+  if (opts.band) {
+    const [from, to] = opts.band, half = slot / 2;
+    ctx.fillStyle = '#5768aa22';
+    ctx.fillRect(xx(from) - half, top, xx(to) - xx(from) + 2 * half, bottom - top);
+  }
   const zero = yy(0);
   ctx.beginPath(); ctx.moveTo(left, zero); ctx.lineTo(right, zero); ctx.strokeStyle = '#9aa79f'; ctx.stroke();
   series.forEach((data, s) => {
@@ -251,4 +256,44 @@ export function sequence(canvas, series, xLabel, yLabel, opts = {}) {
       }
     });
   });
+}
+
+// Diverging colour for u in [-1, 1]: green positive, orange negative, white zero.
+function diverge(u) {
+  const t = Math.min(1, Math.abs(u)) ** 0.7, c = u >= 0 ? [25, 117, 88] : [192, 120, 57];
+  return 'rgb(' + c.map(v => Math.round(255 + (v - 255) * t)).join(',') + ')';
+}
+
+// DWT time-scale tiling: the series on top, then one row of tiles per level.
+// Tile k of a row with n values spans samples [k N/n, (k+1) N/n). The tile
+// under opts.cursor is outlined in every row; opts.selected is the active row.
+// The geometry is kept on the canvas for pointer hit-testing.
+export function tiling(canvas, rows, opts) {
+  const {ctx, w, h} = surface(canvas);
+  const s = opts.series, N = s.length, left = 40, right = w - 10, top = 6, seriesH = 56, gap = 8;
+  const rowH = (h - top - seriesH - gap - 22) / rows.length;
+  const xs = i => left + i / N * (right - left);
+  ctx.font = mono; ctx.textBaseline = 'middle'; ctx.fillStyle = '#57675c'; ctx.textAlign = 'left';
+  const lo = Math.min(...s), hi = Math.max(...s), span = hi - lo || 1;
+  ctx.fillText('x', 4, top + seriesH / 2);
+  ctx.beginPath();
+  s.forEach((v, i) => { const y = top + seriesH - (v - lo) / span * seriesH; i ? ctx.lineTo(xs(i + 0.5), y) : ctx.moveTo(xs(i + 0.5), y); });
+  ctx.strokeStyle = '#41534a'; ctx.lineWidth = 1; ctx.stroke();
+  const rowTop = top + seriesH + gap;
+  rows.forEach((row, r) => {
+    const y0 = rowTop + r * rowH, n = row.values.length, tw = (right - left) / n;
+    const m = Math.max(...row.values.map(Math.abs), 1e-12);
+    row.values.forEach((v, k) => { ctx.fillStyle = diverge(v / m); ctx.fillRect(left + k * tw, y0, tw + 0.35, rowH - 2); });
+    ctx.fillStyle = r === opts.selected ? '#172c27' : '#57675c';
+    ctx.font = (r === opts.selected ? 'bold ' : '') + mono; ctx.fillText(row.label, 4, y0 + rowH / 2);
+    const kc = Math.floor(opts.cursor / (N / n));
+    ctx.lineWidth = r === opts.selected ? 2.2 : 1; ctx.strokeStyle = r === opts.selected ? '#172c27' : '#172c2790';
+    ctx.strokeRect(left + kc * tw, y0 - 0.5, Math.max(tw, 2), rowH - 1);
+  });
+  ctx.font = mono;
+  const cx = xs(opts.cursor + 0.5), bottom = rowTop + rows.length * rowH;
+  ctx.beginPath(); ctx.moveTo(cx, top); ctx.lineTo(cx, bottom); ctx.strokeStyle = '#b8552e'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = '#57675c'; ctx.textAlign = 'center';
+  for (let q = 0; q <= 4; q++) { ctx.textAlign = q === 0 ? 'left' : q === 4 ? 'right' : 'center'; ctx.fillText(String(Math.round(q * N / 4)), xs(q * N / 4), bottom + 11); }
+  canvas._geo = {left, right, rowTop, rowH, rows: rows.length, N};
 }
