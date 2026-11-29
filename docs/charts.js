@@ -33,7 +33,13 @@ function frame(canvas, xEnd, yMin, yMax, xLabel, yLabel, decimals = false, opts 
   const yy = y => bottom - (y-yMin)/(yMax-yMin)*(bottom-top);
   ctx.font=mono; ctx.fillStyle='#57675c'; ctx.textBaseline='middle';
   ctx.fillText(yLabel, 1, 8);
-  const nx = w < 360 ? 4 : 8;
+  // Optional explicit ticks [[x, label], ...], e.g. calendar years.
+  if (opts.xTicks) for (const [x, label] of opts.xTicks) {
+    ctx.textAlign='center';
+    if (!opts.hideTime) ctx.fillText(label,xx(x),bottom+10);
+    ctx.beginPath(); ctx.moveTo(xx(x),top); ctx.lineTo(xx(x),bottom); ctx.strokeStyle='#e5eae3'; ctx.stroke();
+  }
+  const nx = opts.xTicks ? -1 : w < 360 ? 4 : 8;
   for (let k=0; k<=nx; k++) {
     const x=xEnd*k/nx;
     ctx.textAlign=k===nx?'right':k===0?'left':'center';
@@ -89,6 +95,70 @@ export function stems(canvas, data, xEnd, xLabel, yLabel, opts = {}) {
     ctx.beginPath();ctx.arc(x,y,1.7,0,2*Math.PI);ctx.fill();
   });
   return {left,right,bottom};
+}
+
+// Grouped bars: groups[g][s] is the value of series s in category g.
+export function bars(canvas, groups, labels, yLabel, opts = {}) {
+  const {ctx,w,h} = surface(canvas);
+  const left=46, top=21, right=w-10, bottom=h-34;
+  const max = Math.max(...groups.flat(), 1e-8) * 1.1;
+  const yy = y => bottom - y/max*(bottom-top);
+  ctx.font=mono; ctx.fillStyle='#57675c'; ctx.textBaseline='middle';
+  ctx.fillText(yLabel, 1, 8);
+  ctx.textAlign='right';
+  for (let k=0;k<=4;k++) {
+    const y=max*k/4;
+    ctx.fillText(number(y),left-7,yy(y));
+    ctx.beginPath(); ctx.moveTo(left,yy(y)); ctx.lineTo(right,yy(y)); ctx.strokeStyle='#e0e7df'; ctx.stroke();
+  }
+  const slot=(right-left)/groups.length, series=groups[0].length, width=Math.min(26,slot*0.72/series);
+  groups.forEach((values,g) => {
+    const x0=left+slot*(g+0.5)-width*series/2;
+    values.forEach((v,s) => {
+      ctx.fillStyle=(opts.colors||colors)[s];
+      ctx.fillRect(x0+s*width+1,yy(v),width-2,bottom-yy(v));
+    });
+    ctx.fillStyle='#57675c'; ctx.textAlign='center';
+    ctx.fillText(labels[g],left+slot*(g+0.5),bottom+10);
+  });
+  if (opts.xLabel) ctx.fillText(opts.xLabel,(left+right)/2,h-6);
+}
+
+// Subband mosaic of a two-dimensional wavelet decomposition. Each rectangle
+// is scaled separately: approximations linearly, details symmetrically
+// around mid-grey so that positive and negative edges remain visible.
+export function mosaic(canvas, data, rects) {
+  const {ctx,w,h} = surface(canvas);
+  const n = data.length, side = Math.min(w,h), x0 = (w-side)/2;
+  const img = document.createElement('canvas'); img.width = n; img.height = n;
+  const inner = img.getContext('2d'), pixels = inner.createImageData(n, n);
+  for (const rect of rects) {
+    let lo = Infinity, hi = -Infinity;
+    for (let r=rect.y; r<rect.y+rect.h; r++) for (let c=rect.x; c<rect.x+rect.w; c++) {
+      lo = Math.min(lo, data[r][c]); hi = Math.max(hi, data[r][c]);
+    }
+    const peak = Math.max(Math.abs(lo), Math.abs(hi), 1e-12);
+    for (let r=rect.y; r<rect.y+rect.h; r++) for (let c=rect.x; c<rect.x+rect.w; c++) {
+      const v = data[r][c];
+      const t = rect.approx ? (v-lo)/Math.max(hi-lo,1e-12) : 0.5 + 0.5*v/peak;
+      const g = Math.round(255*Math.min(1,Math.max(0,t))), o = 4*(r*n+c);
+      pixels.data[o]=g; pixels.data[o+1]=g; pixels.data[o+2]=g; pixels.data[o+3]=255;
+    }
+  }
+  inner.putImageData(pixels,0,0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img,x0,0,side,side);
+  const scale = side/n;
+  ctx.font = mono; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  for (const rect of rects) {
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5;
+    ctx.strokeRect(x0+rect.x*scale, rect.y*scale, rect.w*scale, rect.h*scale);
+    if (rect.w*scale < 38) continue;
+    const label = rect.name;
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = 'rgba(23,44,39,.78)'; ctx.fillRect(x0+rect.x*scale+3, rect.y*scale+3, tw+6, 14);
+    ctx.fillStyle = '#ffffff'; ctx.fillText(label, x0+rect.x*scale+6, rect.y*scale+5);
+  }
 }
 
 const palette = [[33,30,69],[56,79,152],[25,140,155],[122,203,154],[250,231,154]];

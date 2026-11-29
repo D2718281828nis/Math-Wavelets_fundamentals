@@ -262,6 +262,290 @@ export function discreteBands(x, level, mother = 'haar') {
   return {coarse, detail};
 }
 
+// ---------------------------------------------------------------------------
+// Fuzzy wavelets (Beg–Aamir) and ordinary wavelets on the same footing.
+// A filter is {taps, start}: tap i multiplies sample 2k + start + i, with
+// periodic indexing. Synthesis applies the transpose of the given filters.
+// ---------------------------------------------------------------------------
+const wrap = (i, n) => ((i % n) + n) % n;
+const energy = v => v.reduce((s, a) => s + a * a, 0);
+const fir = (taps, start) => ({taps, start});
+// Spectral shift f[n] = (-1)^n applied to a filter (Beg–Aamir Definition 14).
+const shifted = ({taps, start}) => fir(taps.map((v, i) => (start + i) % 2 ? -v : v), start);
+
+// Discrete fuzzy basic function on the dyadic grid. Coarse nodes are two
+// samples apart, so the half-width equals the node spacing (Fig. 1).
+// Gaussian generator: sigma is half the node spacing, truncated at 4 sigma.
+// Scaled so that sum(A) = sqrt(2), the DC gain of an orthonormal low-pass.
+export function fuzzyGenerator(shape = 'triangular') {
+  const radius = shape === 'gaussian' ? 4 : 1, raw = [];
+  for (let n = -radius; n <= radius; n++)
+    raw.push(shape === 'gaussian' ? Math.exp(-0.5 * n * n) : 1 - Math.abs(n) / 2);
+  const sum = raw.reduce((a, b) => a + b, 0);
+  return fir(raw.map(v => v * Math.SQRT2 / sum), -radius);
+}
+
+// Orthonormal scaling filters h[0..L-1] (Daubechies' convention).
+const orthonormalLow = {
+  haar: [Math.SQRT1_2, Math.SQRT1_2],
+  db2: [1 + Math.sqrt(3), 3 + Math.sqrt(3), 3 - Math.sqrt(3), 1 - Math.sqrt(3)].map(v => v / (4 * Math.SQRT2)),
+  db4: [...lowPassTaps.db4].reverse()
+};
+
+export function waveletBank(kind, shape = 'triangular') {
+  if (kind === 'fuzzy') {
+    // Analysis x1 = D(x * Ã), y1 = D(x * Ãf); synthesis U(x1) * A + U(y1) * Af.
+    const A = fuzzyGenerator(shape), Af = shifted(A);
+    return {analysis: [A, Af], synthesis: [A, Af]};
+  }
+  if (kind === 'legall') {
+    // Biorthogonal CDF/LeGall 5/3: the synthesis scaling filter is the
+    // triangular membership [1/2, 1, 1/2]; the analysis filters are its duals.
+    const r = Math.SQRT2;
+    return {
+      analysis: [fir([-1/8, 1/4, 3/4, 1/4, -1/8].map(v => v * r), -2), fir([-1/2, 1, -1/2].map(v => v / r), 0)],
+      synthesis: [fir([1/2, 1, 1/2].map(v => v / r), -1), fir([-1/8, -1/4, 3/4, -1/4, -1/8].map(v => v * r), -1)]
+    };
+  }
+  const h = orthonormalLow[kind], L = h.length, start = 1 - L / 2;
+  const low = fir(h, start), high = fir(h.map((_, i) => (i % 2 ? -1 : 1) * h[L - 1 - i]), start);
+  return {analysis: [low, high], synthesis: [low, high]};
+}
+
+function analysisStep(x, [low, high]) {
+  const n = x.length, half = n / 2;
+  const approx = new Array(half).fill(0), detail = new Array(half).fill(0);
+  for (let k = 0; k < half; k++) {
+    low.taps.forEach((v, i) => { approx[k] += v * x[wrap(2 * k + low.start + i, n)]; });
+    high.taps.forEach((v, i) => { detail[k] += v * x[wrap(2 * k + high.start + i, n)]; });
+  }
+  return {approx, detail};
+}
+
+function synthesisStep(approx, detail, [low, high]) {
+  const n = 2 * approx.length, out = new Array(n).fill(0);
+  for (let k = 0; k < approx.length; k++) {
+    low.taps.forEach((v, i) => { out[wrap(2 * k + low.start + i, n)] += v * approx[k]; });
+    high.taps.forEach((v, i) => { out[wrap(2 * k + high.start + i, n)] += v * detail[k]; });
+  }
+  return out;
+}
+
+// p-stage filter bank (Beg–Aamir Eqs. 66–75). Output {x_p, y_p, ..., y_1}.
+export function filterBank(x, kind, stages, shape = 'triangular') {
+  const bank = waveletBank(kind, shape), details = [];
+  let approx = x;
+  for (let j = 0; j < stages; j++) {
+    const step = analysisStep(approx, bank.analysis);
+    details.push(step.detail); approx = step.approx;
+  }
+  let reconstruction = approx;
+  for (let j = stages - 1; j >= 0; j--) reconstruction = synthesisStep(reconstruction, details[j], bank.synthesis);
+  const coefficients = [approx, ...[...details].reverse()].flat();
+  const total = energy(coefficients);
+  const squares = coefficients.map(v => v * v).sort((a, b) => b - a);
+  let kept = 0, count = 0;
+  while (count < squares.length && kept < 0.99 * total) kept += squares[count++];
+  return {
+    approx, details, reconstruction, coefficients,
+    error: Math.sqrt(energy(x.map((v, i) => v - reconstruction[i])) / energy(x)),
+    energyRatio: total / energy(x),
+    approxShare: energy(approx) / total,
+    sparsity: count / coefficients.length
+  };
+}
+
+// |H(w)|^2 and |G(w)|^2 of the analysis pair on [0, pi]. For the fuzzy bank,
+// low + high is the left side of Beg–Aamir Eq. (35) and should equal 2.
+export function bankResponse(kind, shape = 'triangular', points = 181) {
+  const {analysis} = waveletBank(kind, shape);
+  const power = ({taps, start}, w) => {
+    let re = 0, im = 0;
+    taps.forEach((v, i) => { re += v * Math.cos(w * (start + i)); im -= v * Math.sin(w * (start + i)); });
+    return re * re + im * im;
+  };
+  const low = [], high = [];
+  for (let p = 0; p < points; p++) {
+    const w = Math.PI * p / (points - 1);
+    low.push(power(analysis[0], w)); high.push(power(analysis[1], w));
+  }
+  const sum = low.map((v, i) => v + high[i]);
+  return {low, high, sum, deviation: Math.max(...sum.map(v => Math.abs(v - 2)))};
+}
+
+// Synthetic test image for the two-dimensional scheme of Fig. 5.
+export function fuzzyImage(noise = 0, size = 128) {
+  let seed = 4242;
+  const random = () => { seed = (1664525 * seed + 1013904223) >>> 0; return seed / 4294967296; };
+  return Array.from({length: size}, (_, r) => Array.from({length: size}, (_, c) => {
+    const u = (c + 0.5) / size, v = (r + 0.5) / size;
+    let value = 0.25 * u;
+    if (Math.hypot(u - 0.3, v - 0.3) < 0.17) value += 0.8;
+    if (u > 0.58 && u < 0.86 && v > 0.16 && v < 0.44) value += 0.6;
+    if (v > 0.6 && u < 0.46) value += 0.35 * Math.sin(2 * Math.PI * 9 * (u + v));
+    if (v > 0.6 && u > 0.54) value += 0.35 * Math.sin(2 * Math.PI * 11 * v);
+    const u1 = Math.max(random(), 1e-12), u2 = random();
+    return value + noise * Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  }));
+}
+
+// Separable two-dimensional bank (Fig. 5): filter every row of the current
+// approximation, then every column of both halves. Names follow the figure:
+// append 1 for the low-pass branch and 2 for the high-pass branch.
+export function filterBank2D(image, kind, stages, shape = 'triangular') {
+  const bank = waveletBank(kind, shape), size = image.length;
+  const mosaic = image.map(row => [...row]), rects = [];
+  let m = size, prefix = 'x';
+  for (let s = 0; s < stages; s++) {
+    for (let r = 0; r < m; r++) {
+      const {approx, detail} = analysisStep(mosaic[r].slice(0, m), bank.analysis);
+      for (let c = 0; c < m / 2; c++) { mosaic[r][c] = approx[c]; mosaic[r][c + m / 2] = detail[c]; }
+    }
+    for (let c = 0; c < m; c++) {
+      const {approx, detail} = analysisStep(mosaic.slice(0, m).map(row => row[c]), bank.analysis);
+      for (let r = 0; r < m / 2; r++) { mosaic[r][c] = approx[r]; mosaic[r + m / 2][c] = detail[r]; }
+    }
+    const h = m / 2;
+    rects.push({name: prefix + '21', x: h, y: 0, w: h, h, stage: s + 1},
+      {name: prefix + '12', x: 0, y: h, w: h, h, stage: s + 1},
+      {name: prefix + '22', x: h, y: h, w: h, h, stage: s + 1});
+    prefix += '11'; m = h;
+  }
+  rects.push({name: prefix, x: 0, y: 0, w: m, h: m, stage: stages, approx: true});
+  const restored = mosaic.map(row => [...row]);
+  for (let s = stages - 1; s >= 0; s--) {
+    const n = size >> s, h = n / 2;
+    for (let c = 0; c < n; c++) {
+      const column = synthesisStep(restored.slice(0, h).map(row => row[c]), restored.slice(h, n).map(row => row[c]), bank.synthesis);
+      for (let r = 0; r < n; r++) restored[r][c] = column[r];
+    }
+    for (let r = 0; r < n; r++) {
+      const row = synthesisStep(restored[r].slice(0, h), restored[r].slice(h, n), bank.synthesis);
+      for (let c = 0; c < n; c++) restored[r][c] = row[c];
+    }
+  }
+  const total = energy(mosaic.flat());
+  rects.forEach(rect => {
+    let e = 0;
+    for (let r = rect.y; r < rect.y + rect.h; r++) for (let c = rect.x; c < rect.x + rect.w; c++) e += mosaic[r][c] ** 2;
+    rect.share = e / total;
+  });
+  const flat = image.flat();
+  return {mosaic, rects,
+    error: Math.sqrt(energy(flat.map((v, i) => v - restored[Math.floor(i / size)][i % size])) / energy(flat)),
+    energyRatio: total / energy(flat)};
+}
+
+// Time series in the setting of Popoola (2007): an AR(1) process with or
+// without a variance break halfway through the record.
+export function fuzzyTimeSeries(kind, length = 1024) {
+  let seed = 2007;
+  const random = () => { seed = (1664525 * seed + 1013904223) >>> 0; return seed / 4294967296; };
+  const normal = () => Math.sqrt(-2 * Math.log(Math.max(random(), 1e-12))) * Math.cos(2 * Math.PI * random());
+  const x = [];
+  let value = 0;
+  for (let t = 0; t < length + 200; t++) {
+    const scale = kind === 'break' && t - 200 >= length / 2 ? 3 : 1;
+    value = 0.95 * value + scale * normal();
+    if (t >= 200) x.push(value);
+  }
+  return x;
+}
+
+// Inverse F-transform with a fuzzy partition whose nodes are `spacing`
+// samples apart; trapezoidal weights as in fuzzyApproximation above.
+function fuzzySmooth(x, spacing, shape) {
+  const n = x.length, last = Math.ceil((n - 1) / spacing);
+  const sigma = spacing / 2, radius = shape === 'gaussian' ? 4 * sigma : spacing;
+  const raw = d => shape === 'gaussian' ? (Math.abs(d) <= radius ? Math.exp(-0.5 * (d / sigma) ** 2) : 0) : Math.max(0, 1 - Math.abs(d) / spacing);
+  const nodes = i => {
+    const out = [];
+    for (let k = Math.max(0, Math.ceil((i - radius) / spacing)); k <= Math.min(last, Math.floor((i + radius) / spacing)); k++) out.push(k);
+    return out;
+  };
+  const sums = x.map((_, i) => nodes(i).reduce((s, k) => s + raw(i - k * spacing), 0));
+  const G = Array.from({length: last + 1}, (_, k) => {
+    let num = 0, den = 0;
+    for (let i = Math.max(0, Math.ceil(k * spacing - radius)); i <= Math.min(n - 1, Math.floor(k * spacing + radius)); i++) {
+      const w = (i === 0 || i === n - 1 ? 0.5 : 1) * raw(i - k * spacing) / sums[i];
+      num += w * x[i]; den += w;
+    }
+    return den > 1e-12 ? num / den : 0;
+  });
+  return x.map((_, i) => nodes(i).reduce((s, k) => s + G[k] * raw(i - k * spacing), 0) / sums[i]);
+}
+
+// Undecimated fuzzy multiresolution analysis: s_j is the inverse F-transform
+// with node spacing 2^j, d_j = s_{j-1} - s_j, so x = d_1 + ... + d_J + s_J exactly.
+export function fuzzyMRA(x, levels, shape = 'triangular') {
+  const details = [];
+  let previous = x;
+  for (let j = 1; j <= levels; j++) {
+    const smooth = fuzzySmooth(x, 2 ** j, shape);
+    details.push(previous.map((v, i) => v - smooth[i]));
+    previous = smooth;
+  }
+  return {details, smooth: previous};
+}
+
+// MODWT multiresolution analysis (Percival & Walden 2000) with reflection
+// boundaries, as used by Popoola. Returns time-aligned D_j and S_J.
+export function modwtMRA(x, levels, kind = 'haar') {
+  const h = orthonormalLow[kind].map(v => v * Math.SQRT1_2), L = h.length;
+  const g = h.map((_, l) => (l % 2 ? -1 : 1) * h[L - 1 - l]);
+  const y = [...x, ...[...x].reverse()], n = y.length;
+  const W = [];
+  let V = y;
+  for (let j = 1; j <= levels; j++) {
+    const step = 2 ** (j - 1), nextV = new Array(n).fill(0), w = new Array(n).fill(0);
+    for (let t = 0; t < n; t++) for (let l = 0; l < L; l++) {
+      const v = V[wrap(t - step * l, n)];
+      nextV[t] += h[l] * v; w[t] += g[l] * v;
+    }
+    W.push(w); V = nextV;
+  }
+  const inverse = (j, v, w) => {
+    const step = 2 ** (j - 1), out = new Array(n).fill(0);
+    for (let t = 0; t < n; t++) for (let l = 0; l < L; l++) {
+      const i = wrap(t + step * l, n);
+      out[t] += h[l] * v[i] + (w ? g[l] * w[i] : 0);
+    }
+    return out;
+  };
+  const zero = new Array(n).fill(0);
+  const project = (level, v, w) => {
+    let out = inverse(level, v, w);
+    for (let j = level - 1; j >= 1; j--) out = inverse(j, out, null);
+    return out.slice(0, x.length);
+  };
+  const details = W.map((w, j) => project(j + 1, zero, w));
+  const smooth = project(levels, V, null);
+  const coefficientEnergy = W.reduce((s, w) => s + energy(w), 0) + energy(V);
+  return {details, smooth, energyRatio: coefficientEnergy / energy(y)};
+}
+
+// Test for homogeneity of variance on first-level coefficients
+// (Inclán & Tiao 1994; Whitcher et al. 2002; Popoola 2007, Sec. 3.3.2).
+// Coefficients whose support crosses the record boundary are discarded.
+export function varianceBreakTest(x, kind, shape = 'triangular') {
+  const even = x.length % 2 ? x.slice(0, -1) : x, n = even.length;
+  const high = waveletBank(kind, shape).analysis[1], w = [], at = [];
+  for (let k = 0; k < n / 2; k++) {
+    const first = 2 * k + high.start;
+    if (first < 0 || first + high.taps.length > n) continue;
+    w.push(high.taps.reduce((s, v, i) => s + v * even[first + i], 0));
+    at.push(first + (high.taps.length - 1) / 2);
+  }
+  const total = energy(w), M = w.length, cumulative = [];
+  let acc = 0, best = 0, where = 0;
+  w.forEach((v, k) => {
+    acc += v * v; cumulative.push(acc / total);
+    const d = Math.abs(acc / total - (k + 1) / M);
+    if (d > best) { best = d; where = k; }
+  });
+  return {cumulative, positions: at, statistic: Math.sqrt(M / 2) * best, critical: 1.358, change: at[where], count: M};
+}
+
 export class Detrending {
   static lineFit(x, fs = rate) {
     const tMean = (x.length - 1) / (2 * fs), yMean = mean(x);

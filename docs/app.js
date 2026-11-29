@@ -1,6 +1,6 @@
-import {rate, size, signal, spectrum, dft, dftExample, inverseDFT, fuzzySignal, fuzzyAnalysis, haar, cwtPower, scaleHz, hilbert, butterBandpass, Detrending, fastICA, rms} from './dsp.js';
+import {rate, size, signal, spectrum, dft, dftExample, inverseDFT, fuzzySignal, fuzzyAnalysis, filterBank, bankResponse, waveletBank, fuzzyImage, filterBank2D, fuzzyTimeSeries, fuzzyMRA, modwtMRA, varianceBreakTest, haar, cwtPower, scaleHz, hilbert, butterBandpass, Detrending, fastICA, rms} from './dsp.js';
 import {stackPanel, drawStack} from './stack.js';
-import {lines, stems, heat, colors, waveArt} from './charts.js';
+import {lines, stems, heat, bars, mosaic, colors, waveArt} from './charts.js';
 import {theoryPage} from './theory.js';
 
 const $ = id => document.getElementById(id);
@@ -12,7 +12,8 @@ const time = () => tr('Time (s)','Время (с)'), amp = () => tr('Amplitude (
 const state = {source:'tone',freq:8,channel:'Fp1-G2',level:3,min:3,max:48,low:5,high:15,order:3,
   mode:'envelope', depth:0.5, drift:0.7, mix:0.55,icaSource:'model',
   dftExample:'tones',dftFreq1:8,dftFreq2:24,dftN:512,dftWindow:'rectangular',
-  fuzzyBasis:'triangular',fuzzyNodes:32,fuzzyNoise:0.1};
+  fuzzyBasis:'triangular',fuzzyNodes:32,fuzzyNoise:0.1,
+  fuzzyMode:'ftransform',fuzzyWavelet:'haar',fuzzyStages:2,fuzzySeries:'break',fuzzyLevels:4};
 const paths = {
   stack:'M3 5h5l2-3 3 6 2-3h6 M3 12h18 M3 19h4l2-3 3 5 3-4 2 2h4',
   explore:'M2 12h3l2-7 4 14 3-12 3 7 2-2h3', scales:'M3 8l9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5',
@@ -37,7 +38,7 @@ function subtitles() {return {
   stack:tr('Follow a signal through the scalogram and discrete wavelet decomposition on one time axis.', 'Проследите сигнал на скейлограмме и в дискретном вейвлет-разложении на общей оси времени.'),
   explore:tr('Explore one signal in time, frequency and wavelet space.','Исследуйте один сигнал во времени, по частотам и по масштабам.'),
   dft:tr('Compare coherent tones, spectral leakage and a rectangular pulse; inspect amplitude, phase and complex coefficients.', 'Сравните когерентные гармоники, спектральную утечку и прямоугольный импульс; изучите амплитуду, фазу и комплексные коэффициенты.'),
-  fuzzy:tr('Build a fuzzy partition, compute local coefficients and compare two approximation resolutions.', 'Постройте нечёткое разбиение, вычислите локальные коэффициенты и сравните два разрешения аппроксимации.'),
+  fuzzy:tr('Build a fuzzy partition, run the Beg–Aamir fuzzy wavelet filter bank in one and two dimensions, decompose a time series, and compare every step with an ordinary wavelet.', 'Постройте нечёткое разбиение, примените банк нечётких вейвлет-фильтров Бега–Аамира в одном и двух измерениях, разложите временной ряд и сравните каждый шаг с обычным вейвлетом.'),
   scales:tr('Change the scale interval and follow the same event across both scalograms.','Меняйте диапазон масштабов и сравнивайте одно событие на двух скейлограммах.'),
   ica:tr('Separate two observed channels into statistically independent components.','Разложите два наблюдаемых канала на статистически независимые компоненты.'),
   filter:tr('Isolate a frequency band with the causal Butterworth filter from the notebook.','Выделите частотную полосу причинным фильтром Баттерворта из ноутбука.'),
@@ -47,7 +48,7 @@ function subtitles() {return {
 };}
 let sourceChosen=false;
 let eeg, eegError=false, cachedKey='', cachedPower, cachedPeak;
-const unit = k => ({freq:hz(),dftFreq1:hz(),dftFreq2:hz(),low:hz(),high:hz(),mix:'',min:'',max:'',level:'',order:'',drift:'',depth:'',fuzzyNodes:'',fuzzyNoise:''})[k];
+const unit = k => ({freq:hz(),dftFreq1:hz(),dftFreq2:hz(),low:hz(),high:hz(),mix:'',min:'',max:'',level:'',order:'',drift:'',depth:'',fuzzyNodes:'',fuzzyNoise:'',fuzzyStages:'',fuzzyLevels:''})[k];
 function slider(key,label,min,max,step=1) {
   return '<label class="control">'+label+' <input type="range" data-value="'+key+'" aria-label="'+label+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+state[key]+'"><output data-output="'+key+'">'+state[key]+' '+unit(key)+'</output></label>';
 }
@@ -116,14 +117,77 @@ function dftView() {
     '<div class="exercise"><strong>'+tr('Numerical check.','Численная проверка.')+'</strong> <span id="dftStats"></span></div>'+
     instruction(tr('Select spectral leakage, then switch between rectangular and Hann windows. Compare sidelobes with the width of the main peak.','Выберите спектральную утечку и переключайте прямоугольное окно и окно Ханна. Сравните боковые лепестки и ширину главного пика.'));
 }
+// Fixed colours per method so that fuzzy and ordinary results read the same in every chart.
+const FZ=colors[0], OW=colors[1], REF=colors[2], INK='#9aa79f';
+const swatches = items => '<div class="legend">'+items.map(([x,c])=>'<span><i class="swatch" style="background:'+c+'"></i>'+x+'</span>').join('')+'</div>';
+const waveletNames = () => ({haar:'Haar', db2:'Daubechies D4', db4:'Daubechies db4'});
+const sub = name => name[0]+'<sub>'+name.slice(1)+'</sub>';
+// Block diagram of Beg–Aamir Fig. 5: two-stage separable analysis.
+function figure5() {
+  const leaf = name => ['x1','x2','x11','x111','x112'].includes(name)?'':'leaf';
+  const label = (x,y,name,cls='') => '<text x="'+x+'" y="'+(y+4)+'" class="'+cls+'">'+name[0]+'<tspan dy="3" font-size="9">'+name.slice(1)+'</tspan></text>';
+  const box = (x,y,high) => '<rect x="'+x+'" y="'+(y-11)+'" width="58" height="22" rx="3"/><text x="'+(x+29)+'" y="'+(y+4)+'" text-anchor="middle">*Ã'+(high?'f':'')+' ↓2</text>';
+  const split = (fx,fy,bx,lo,hi,ox,names) => {
+    const jx=bx-14;
+    return '<path d="M'+fx+' '+fy+'H'+jx+'M'+jx+' '+lo+'V'+hi+'M'+jx+' '+lo+'H'+bx+'M'+jx+' '+hi+'H'+bx+'M'+(bx+58)+' '+lo+'H'+(ox-4)+'M'+(bx+58)+' '+hi+'H'+(ox-4)+'"/>'+
+      box(bx,lo,false)+box(bx,hi,true)+label(ox,lo,names[0],leaf(names[0]))+label(ox,hi,names[1],leaf(names[1]));
+  };
+  return '<svg class="figure5" viewBox="0 0 660 262" role="img" aria-label="'+tr('Two-stage fuzzy wavelet analysis for two-dimensional signals','Двухуровневый нечёткий вейвлет-анализ двумерного сигнала')+'">'+
+    '<rect class="band" x="40" y="4" width="288" height="254" rx="6"/><rect class="band" x="336" y="4" width="320" height="140" rx="6"/>'+
+    '<text class="cap" x="48" y="18">'+tr('Level 1 · rows','Уровень 1 · строки')+'</text><text class="cap" x="196" y="18">'+tr('columns','столбцы')+'</text>'+
+    '<text class="cap" x="344" y="18">'+tr('Level 2 · rows of x₁₁','Уровень 2 · строки x₁₁')+'</text><text class="cap" x="500" y="18">'+tr('columns','столбцы')+'</text>'+
+    label(10,166,'x')+split(22,166,62,116,216,140,['x1','x2'])+
+    split(160,116,200,75,158,280,['x11','x12'])+split(160,216,200,198,234,280,['x21','x22'])+
+    split(304,75,360,45,105,438,['x111','x112'])+split(466,45,500,30,60,580,['x1111','x1112'])+split(466,105,500,90,120,580,['x1121','x1122'])+
+    '</svg>';
+}
 function fuzzyView() {
-  const settings=buttons('fuzzyBasis',[['triangular',tr('Triangular','Треугольные')],['gaussian',tr('Gaussian','Гауссовы')]])+
-    slider('fuzzyNodes',tr('Fine nodes','Узлы тонкой сетки'),8,64)+slider('fuzzyNoise',tr('Noise level','Уровень шума'),0,.5,.05);
-  return '<section class="card source"><h2>'+tr('Fuzzy partition','Нечёткое разбиение')+'</h2><span class="metrics">512 '+tr('samples','отсчётов')+' · 0–2 '+sec()+'</span><div class="controls">'+settings+'</div></section>'+
+  const mode=state.fuzzyMode, names=waveletNames();
+  const modes=buttons('fuzzyMode',[['ftransform',tr('F-transform','F-преобразование')],['bank',tr('1-D filter bank','Банк фильтров 1-D')],['image',tr('2-D · Fig. 5','2-D · рис. 5')],['series',tr('Time series','Временные ряды')]]);
+  const basis=buttons('fuzzyBasis',[['triangular',tr('Triangular','Треугольные')],['gaussian',tr('Gaussian','Гауссовы')]]);
+  const wavelet='<span class="control">'+tr('Ordinary wavelet','Обычный вейвлет')+' '+buttons('fuzzyWavelet',Object.entries(names))+'</span>';
+  const stages=slider('fuzzyStages',tr('Stages p','Уровни p'),1,4), noise=slider('fuzzyNoise',tr('Noise level','Уровень шума'),0,.5,.05);
+  const settings={ftransform:basis+slider('fuzzyNodes',tr('Fine nodes','Узлы тонкой сетки'),8,64)+noise,
+    bank:basis+wavelet+stages+noise, image:basis+wavelet+stages+noise,
+    series:buttons('fuzzySeries',[['break',tr('AR(1) with variance break','AR(1) со сменой дисперсии')],['homogeneous',tr('Homogeneous AR(1)','Однородный AR(1)')],['usdrub',tr('USD/RUB weekly','USD/RUB, недели'),!rates]])+basis+wavelet+slider('fuzzyLevels',tr('Levels J','Уровни J'),1,6)}[mode];
+  const metrics={ftransform:'512 '+tr('samples','отсчётов')+' · 0–2 '+sec(),bank:'N = 512 · '+tr('periodic boundary','периодическая граница'),
+    image:'128 × 128 · '+tr('separable rows → columns','раздельно: строки → столбцы'),
+    series:state.fuzzySeries==='usdrub'?'1542 '+tr('weeks','недели')+' · 1993–2023 · log':'N = 1024 · φ = 0.95'}[mode];
+  const head='<section class="card source"><h2>'+tr('Fuzzy wavelets','Нечёткие вейвлеты')+'</h2>'+modes+'<span class="metrics">'+metrics+'</span><div class="controls">'+settings+'</div></section>'+
+    (mode==='series'&&ratesError?'<p class="notice">'+tr('The USD/RUB series could not be loaded.','Не удалось загрузить ряд USD/RUB.')+'</p>':'');
+  const theoryLink='<a class="stack-link" href="#theory">'+tr('Read the derivation in the theory section','Вывод и условия — в разделе теории')+' →</a>';
+  const fuzzyLabel=tr('Fuzzy (Beg–Aamir)','Нечёткий (Бег–Аамир)'), ordLabel=names[state.fuzzyWavelet];
+  if (mode==='bank') return head+
+    card('fuzzy-bank-recon',tr('Analysis and synthesis (Figs. 2–4)','Анализ и синтез (рис. 2–4)'),tr('The input passes through p stages of x<sub>l</sub> = D(x<sub>l−1</sub> ∗ Ã), y<sub>l</sub> = D(x<sub>l−1</sub> ∗ Ãf) and is rebuilt with x<sub>l−1</sub> = U(x<sub>l</sub>) ∗ A + U(y<sub>l</sub>) ∗ Af (Eqs. 66–75). The residual shows what fuzzy orthogonality neglects.','Сигнал проходит p уровней x<sub>l</sub> = D(x<sub>l−1</sub> ∗ Ã), y<sub>l</sub> = D(x<sub>l−1</sub> ∗ Ãf) и восстанавливается по формуле x<sub>l−1</sub> = U(x<sub>l</sub>) ∗ A + U(y<sub>l</sub>) ∗ Af (формулы 66–75). Остаток показывает, чем пренебрегает нечёткая ортогональность.'),{tag:'Beg–Aamir',icon:'scales',foot:swatches([[tr('Input x','Вход x'),INK],[tr('Fuzzy reconstruction x̂','Нечёткое восстановление x̂'),FZ],['x − x̂',REF]])+readout('fuzzyBankStats')})+
+    '<div class="grid">'+card('fuzzy-response',tr('Fuzzy generator: condition (35)','Нечёткий генератор: условие (35)'),tr('Squared magnitude of Ã and Ãf. Theorem 1 requires |Â(ω)|² + |Â(ω+π)|² = 2; a triangular generator gives 1 + cos²ω.','Квадраты модулей Ã и Ãf. Теорема 1 требует |Â(ω)|² + |Â(ω+π)|² = 2; треугольный генератор даёт 1 + cos²ω.'),{grid:true,icon:'spectrum',tag:fuzzyLabel,foot:legend(['|Â(ω)|²','|(Af)^(ω)|²',tr('Sum (target 2)','Сумма (цель 2)')])+readout('fuzzyResponse')})+
+    card('fuzzy-response-ord',tr('Ordinary wavelet: quadrature mirror pair','Обычный вейвлет: квадратурно-зеркальная пара'),tr('An orthonormal pair satisfies |H(ω)|² + |G(ω)|² = 2 exactly, which is why its reconstruction is perfect.','Ортонормированная пара точно удовлетворяет |H(ω)|² + |G(ω)|² = 2, поэтому восстановление совершенно.'),{grid:true,icon:'spectrum',tag:ordLabel,foot:legend(['|H(ω)|²','|G(ω)|²',tr('Sum','Сумма')])+readout('ordResponse')})+'</div>'+
+    '<div class="grid">'+card('fuzzy-coef',tr('Fuzzy coefficient vector','Вектор нечётких коэффициентов'),tr('Layout [x<sub>p</sub> | y<sub>p</sub> | … | y<sub>1</sub>]. Remark 3: N/2 + … + N/2<sup>p</sup> + N/2<sup>p</sup> = N, the same count as the input.','Порядок [x<sub>p</sub> | y<sub>p</sub> | … | y<sub>1</sub>]. Замечание 3: N/2 + … + N/2<sup>p</sup> + N/2<sup>p</sup> = N, столько же, сколько отсчётов.'),{grid:true,tag:fuzzyLabel})+
+    card('fuzzy-coef-ord',tr('Ordinary wavelet coefficient vector','Вектор коэффициентов обычного вейвлета'),tr('The same layout for the orthonormal DWT with periodization.','Тот же порядок для ортонормированного DWT с периодизацией.'),{grid:true,tag:ordLabel})+'</div>'+
+    '<section class="card panel"><div class="cardhead">'+icon('theory')+'<h2>'+tr('Fuzzy vs ordinary wavelet: measured on this signal','Нечёткий и обычный вейвлет: измерения на этом сигнале')+'</h2><span class="meta">p = '+state.fuzzyStages+'</span></div><p class="desc">'+tr('The middle column keeps the triangular membership as the synthesis scaling filter but uses its biorthogonal dual (CDF/LeGall 5/3) for analysis, which restores exact reconstruction.','Средний столбец сохраняет треугольную функцию принадлежности как синтезирующий масштабирующий фильтр, но использует для анализа биортогональный двойственный фильтр (CDF/LeGall 5/3); это возвращает точное восстановление.')+'</p><div class="table-wrap" id="fuzzyCompare"></div>'+theoryLink+'</section>'+
+    instruction(tr('Raise the noise level: the fuzzy residual grows because broadband noise reaches the mid-band where condition (35) fails, while the ordinary wavelet stays exact to ~10⁻¹⁵. Then add stages and compare the energy kept in x<sub>p</sub>.','Увеличьте шум: остаток нечёткого банка растёт, поскольку широкополосный шум попадает в середину полосы, где условие (35) нарушено, а обычный вейвлет остаётся точным до ~10⁻¹⁵. Затем добавьте уровни и сравните энергию в x<sub>p</sub>.'));
+  if (mode==='image') return head+
+    '<section class="card panel"><div class="cardhead">'+icon('scales')+'<h2>'+tr('Figure 5: two-stage analysis','Рисунок 5: двухуровневый анализ')+'</h2><span class="meta">Beg–Aamir</span></div><p class="desc">'+tr('Filter every row with Ã and Ãf and decimate, then do the same for every column. Level 2 repeats the scheme on x<sub>11</sub> only; each index digit records the branch (1 = low-pass, 2 = high-pass).','Каждая строка фильтруется Ã и Ãf с прореживанием, затем то же для каждого столбца. Уровень 2 повторяет схему только для x<sub>11</sub>; каждая цифра индекса фиксирует ветвь (1 — низкие, 2 — высокие частоты).')+'</p>'+figure5()+'</section>'+
+    '<div class="grid">'+card('fuzzy-mosaic',tr('Fuzzy wavelet subbands','Нечёткие вейвлет-подполосы'),tr('Approximation scaled linearly; details scaled around mid-grey per subband.','Аппроксимация — линейная шкала; детали — симметрично относительно серого в каждой подполосе.'),{grid:true,height:'square',tag:fuzzyLabel})+
+    card('fuzzy-mosaic-ord',tr('Ordinary wavelet subbands','Подполосы обычного вейвлета'),tr('Same layout and scaling for the orthonormal separable DWT.','Те же расположение и масштаб для ортонормированного раздельного DWT.'),{grid:true,height:'square',tag:ordLabel})+'</div>'+
+    '<div class="grid">'+card('fuzzy-image',tr('Input image','Исходное изображение'),tr('Disk, square, diagonal and horizontal stripes on a gradient, plus reproducible noise.','Круг, квадрат, диагональные и горизонтальные полосы на градиенте с воспроизводимым шумом.'),{grid:true,height:'square'})+
+    '<section class="card"><div class="cardhead">'+icon('theory')+'<h2>'+tr('Energy per subband','Энергия по подполосам')+'</h2></div><p class="desc">'+tr('Share of coefficient energy in every subband and the relative reconstruction error of the full two-dimensional synthesis.','Доля энергии коэффициентов в каждой подполосе и относительная ошибка полного двумерного синтеза.')+'</p><div class="table-wrap" id="fuzzyImageTable"></div>'+theoryLink+'</section></div>'+
+    instruction(tr('Vertical edges of the square appear in the x<sub>…21</sub> subbands and horizontal edges in x<sub>…12</sub>; the horizontal stripes appear only in the …12 branches. The fuzzy filters are smoother, so more energy stays in the approximation. Because condition (35) fails, the fuzzy energy ratio is below 1 and the synthesis is not exact; the 5/3 column restores it.','Вертикальные границы квадрата видны в подполосах x<sub>…21</sub>, горизонтальные — в x<sub>…12</sub>; горизонтальные полосы есть только в ветвях …12. Нечёткие фильтры глаже, поэтому в аппроксимации остаётся больше энергии. Поскольку условие (35) нарушено, отношение энергий нечёткого банка меньше 1 и синтез неточен; столбец 5/3 это исправляет.'));
+  if (mode==='series') {
+    const seriesLabel=tr('Fuzzy (F-transform)','Нечёткий (F-transform)');
+    const unitName=state.fuzzySeries==='usdrub'?tr('weeks','нед.'):tr('samples','отсч.');
+    const rows=Array.from({length:6},(_,j)=>'<div class="stack-row fuzzy-mra-row" id="fuzzy-mra-row-'+(j+1)+'"><header><h3>d<sub>'+(j+1)+'</sub></h3><small>'+tr('periods','периоды')+' ≈ '+2**(j+1)+'–'+2**(j+2)+' '+unitName+'</small></header><div class="stack-chart"><canvas class="chart" id="fuzzy-mra-'+(j+1)+'"></canvas></div></div>').join('');
+    return head+
+      card('fuzzy-series',tr('Series and smooth component','Ряд и гладкая компонента'),tr('Popoola decomposes a series additively, x = D<sub>1</sub> + … + D<sub>J</sub> + S<sub>J</sub>, with the undecimated MODWT. The fuzzy analogue takes inverse F-transforms s<sub>j</sub> with node spacing 2<sup>j</sup> and their differences d<sub>j</sub> = s<sub>j−1</sub> − s<sub>j</sub>; both sums restore x exactly and stay aligned in time for any length N.','Попула разлагает ряд аддитивно, x = D<sub>1</sub> + … + D<sub>J</sub> + S<sub>J</sub>, с помощью непрореженного MODWT. Нечёткий аналог использует обратные F-преобразования s<sub>j</sub> с шагом узлов 2<sup>j</sup> и их разности d<sub>j</sub> = s<sub>j−1</sub> − s<sub>j</sub>; обе суммы точно восстанавливают x и выровнены по времени при любом N.'),{tag:'Popoola · MRA',icon:'detrend',foot:swatches([[tr('Series','Ряд'),INK],[tr('Fuzzy smooth','Нечёткая гладкая')+' s<sub>J</sub>',FZ],[ordLabel+' MODWT S<sub>J</sub>',OW]])+readout('fuzzySeriesStats')})+
+      '<section class="card panel"><div class="cardhead">'+icon('stack')+'<h2>'+tr('Detail components by level','Детали по уровням')+'</h2><span class="meta">'+tr('fuzzy vs MODWT','нечёткий и MODWT')+'</span></div><p class="desc">'+tr('Each row is one additive component; Popoola fits a separate fuzzy model to each and sums the forecasts.','Каждая строка — аддитивная компонента; Попула строит для каждой отдельную нечёткую модель и суммирует прогнозы.')+'</p>'+swatches([[seriesLabel+' d<sub>j</sub>',FZ],[ordLabel+' MODWT D<sub>j</sub>',OW]])+rows+'</section>'+
+      '<div class="grid">'+card('fuzzy-variance',tr('Variance profile of the details','Профиль дисперсии деталей'),tr('Variance of each detail component as a share of their total. The smooth part is reported separately because a trend would dwarf every bar.','Дисперсия каждой детали как доля их суммы. Гладкая часть указана отдельно, поскольку тренд заслонил бы все столбцы.'),{grid:true,foot:swatches([[seriesLabel,FZ],[ordLabel+' MODWT',OW]])+readout('fuzzyVariance')})+
+      card('fuzzy-cusum',tr('Diagnosis: variance homogeneity test','Диагностика: тест однородности дисперсии'),tr('Normalized cumulative energy P<sub>k</sub> of first-level coefficients (fuzzy: Beg–Aamir y<sub>1</sub>). Under homogeneous variance it follows the diagonal.','Нормированная накопленная энергия P<sub>k</sub> коэффициентов первого уровня (нечёткий: y<sub>1</sub> Бега–Аамира). При однородной дисперсии она идёт вдоль диагонали.'),{grid:true,foot:swatches([[tr('Fuzzy y₁','Нечёткий y₁'),FZ],[ordLabel+' d₁',OW],[tr('Homogeneous reference','Эталон однородности'),REF]])+readout('fuzzyDiagnosis')})+'</div>'+
+      instruction(tr('Switch between the two AR(1) series: the test rejects homogeneity only for the variance break, and Popoola’s rule then recommends wavelet pre-processing. On USD/RUB, look where the cumulative energy jumps.','Переключайте два ряда AR(1): тест отвергает однородность только при смене дисперсии, и тогда правило Популы рекомендует вейвлет-предобработку. На USD/RUB найдите, где скачет накопленная энергия.'));
+  }
+  return head+
     card('fuzzy-approx',tr('Direct and inverse F-transform','Прямое и обратное F-преобразование'),tr('The signal combines 3 Hz and a 6 Hz component after one second. Fine and coarse approximations use M and approximately M/2 nodes.','Сигнал содержит 3 Гц и компоненту 6 Гц после первой секунды. Тонкая и грубая аппроксимации используют M и примерно M/2 узлов.'),{tag:'F-transform',foot:legend([tr('Input with reproducible noise','Вход с воспроизводимым шумом'),tr('Fine reconstruction','Тонкая аппроксимация'),tr('Coarse reconstruction','Грубая аппроксимация')])+readout('fuzzyStats')})+
     '<div class="grid">'+card('fuzzy-basis',tr('Normalized basic functions','Нормированные базисные функции'),tr('Five evenly spaced members of the partition. At every sample, all basis functions sum to one up to numerical precision.','Пять равномерно выбранных функций разбиения. В каждом отсчёте сумма всех базисных функций равна единице с численной точностью.'),{grid:true,foot:readout('fuzzyPartition')})+
     card('fuzzy-coefficients',tr('Fuzzy coefficients','Нечёткие коэффициенты'),tr('Each coefficient is a weighted local average of the signal around its node.','Каждый коэффициент — взвешенное локальное среднее сигнала около своего узла.'),{grid:true,tag:'G[k]'})+'</div>'+
-    card('fuzzy-detail',tr('Detail between two resolutions','Деталь между двумя разрешениями'),tr('Fine approximation minus coarse approximation. This is a multiresolution illustration, not the full orthogonal fuzzy-wavelet filter bank from Beg–Aamir.','Тонкая аппроксимация минус грубая. Это иллюстрация многомасштабного анализа, а не полный ортогональный банк нечётких вейвлет-фильтров Бега–Аамира.'),{foot:'<a class="stack-link" href="#theory">'+tr('Read the distinction in the theory section','Подробнее о различии в теории')+' →</a>'})+
+    card('fuzzy-detail',tr('Detail between two resolutions','Деталь между двумя разрешениями'),tr('Fine approximation minus coarse approximation. This difference of approximations is a multiresolution illustration; the Beg–Aamir filter bank itself is in the “1-D filter bank” tab.','Тонкая аппроксимация минус грубая. Эта разность аппроксимаций иллюстрирует многомасштабный анализ; сам банк фильтров Бега–Аамира — во вкладке «Банк фильтров 1-D».'),{foot:'<a class="stack-link" href="#theory">'+tr('Read the distinction in the theory section','Подробнее о различии в теории')+' →</a>'})+
     instruction(tr('Reduce the node count and observe smoothing near the 6 Hz transition. Then compare triangular and Gaussian partitions at zero noise.','Уменьшите число узлов и проследите сглаживание около перехода на 6 Гц. Затем сравните треугольное и гауссово разбиения без шума.'));
 }
 const views={explore:overview,dft:dftView,stack:()=>source()+stackPanel(tr,state.source==='eeg'),scales:scaleView,fuzzy:fuzzyView,ica:icaView,filter:filterView,hilbert:hilbertView,detrend:detrendView,theory:()=>theoryPage(tr)};
@@ -197,7 +261,85 @@ function drawDFT() {
   const parsevalError=Math.abs(timeEnergy-frequencyEnergy)/Math.max(timeEnergy,1e-12);
   $('dftStats').textContent='Δf = '+(rate/n).toFixed(3)+' '+hz()+' · '+tr('Nyquist','Найквист')+' = '+rate/2+' '+hz()+' · '+tr('inverse DFT max error','макс. ошибка обратного DFT')+' = '+reconstructionError.toExponential(2)+' · '+tr('Parseval relative error','отн. ошибка Парсеваля')+' = '+parsevalError.toExponential(2);
 }
+const percent = v => (100*v).toFixed(v < 0.001 ? 3 : 1)+'%';
+const sci = v => v < 1e-3 ? v.toExponential(1) : v.toFixed(4);
+function compareTable(head, rows) {
+  return '<table class="compare"><thead><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
+    rows.map(r=>'<tr>'+r.map((c,i)=>i?'<td class="num">'+c+'</td>':'<th scope="row">'+c+'</th>').join('')+'</tr>').join('')+'</tbody></table>';
+}
+function drawFuzzyBank() {
+  const x=fuzzySignal(state.fuzzyNoise), p=state.fuzzyStages, shape=state.fuzzyBasis, kind=state.fuzzyWavelet;
+  const fuzzy=filterBank(x,'fuzzy',p,shape), legall=filterBank(x,'legall',p), ordinary=filterBank(x,kind,p);
+  lines($('fuzzy-bank-recon'),[x,fuzzy.reconstruction,x.map((v,i)=>v-fuzzy.reconstruction[i])],2,time(),amp(),{includeEndpoint:true,colors:[INK,FZ,REF]});
+  $('fuzzyBankStats').textContent=tr('Relative error ‖x − x̂‖/‖x‖','Отн. ошибка ‖x − x̂‖/‖x‖')+': '+tr('fuzzy','нечёткий')+' '+sci(fuzzy.error)+' · 5/3 '+legall.error.toExponential(1)+' · '+waveletNames()[kind]+' '+ordinary.error.toExponential(1);
+  const freq=tr('Frequency ω/π','Частота ω/π');
+  const rf=bankResponse('fuzzy',shape), ro=bankResponse(kind);
+  lines($('fuzzy-response'),[rf.low,rf.high,rf.sum],1,freq,'|·|²',{positive:true,includeEndpoint:true});
+  lines($('fuzzy-response-ord'),[ro.low,ro.high,ro.sum],1,freq,'|·|²',{positive:true,includeEndpoint:true});
+  $('fuzzyResponse').textContent='max |Σ − 2| = '+rf.deviation.toFixed(3)+' · min Σ = '+Math.min(...rf.sum).toFixed(3);
+  $('ordResponse').textContent='max |Σ − 2| = '+ro.deviation.toExponential(1);
+  stems($('fuzzy-coef'),fuzzy.coefficients,size,tr('Coefficient index','Номер коэффициента'),tr('Value','Значение'),{colors:[FZ]});
+  stems($('fuzzy-coef-ord'),ordinary.coefficients,size,tr('Coefficient index','Номер коэффициента'),tr('Value','Значение'),{colors:[OW]});
+  const banks={fuzzy:waveletBank('fuzzy',shape),legall:waveletBank('legall'),ordinary:waveletBank(kind)};
+  const atom=b=>{const t=b.synthesis[0].taps;const sym=t.every((v,i)=>Math.abs(v-t[t.length-1-i])<1e-12);
+    return t.length+' '+tr('taps','отв.')+' · '+(sym?tr('symmetric','симметричный'):tr('asymmetric','несимметричный'))+' · '+(Math.min(...t)>=0?tr('non-negative','неотрицательный'):tr('sign-changing','знакопеременный'));};
+  const yes=v=>v?tr('yes','да'):tr('no','нет');
+  $('fuzzyCompare').innerHTML=compareTable(
+    [tr('Property','Свойство'),tr('Fuzzy wavelet (Beg–Aamir)','Нечёткий вейвлет (Бег–Аамир)'),tr('Fuzzy synthesis + 5/3 dual','Нечёткий синтез + двойственный 5/3'),tr('Ordinary','Обычный')+': '+waveletNames()[kind]],
+    [[tr('Synthesis low-pass atom','Синтезирующий НЧ-атом'),atom(banks.fuzzy),atom(banks.legall),atom(banks.ordinary)],
+     [tr('Analysis = transpose of synthesis','Анализ = транспонированный синтез'),yes(true),yes(false),yes(true)],
+     [tr('Condition (35): max |Σ − 2|','Условие (35): max |Σ − 2|'),rf.deviation.toFixed(3),tr('biorthogonal','биортогональный'),ro.deviation.toExponential(1)],
+     [tr('Relative reconstruction error','Отн. ошибка восстановления'),sci(fuzzy.error),legall.error.toExponential(1),ordinary.error.toExponential(1)],
+     [tr('Energy ratio ‖c‖²/‖x‖² (Parseval = 1)','Отношение энергий ‖c‖²/‖x‖² (Парсеваль = 1)'),fuzzy.energyRatio.toFixed(4),legall.energyRatio.toFixed(4),ordinary.energyRatio.toFixed(4)],
+     [tr('Energy share in x<sub>p</sub>','Доля энергии в x<sub>p</sub>'),percent(fuzzy.approxShare),percent(legall.approxShare),percent(ordinary.approxShare)],
+     [tr('Coefficients holding 99% energy','Коэффициенты с 99% энергии'),percent(fuzzy.sparsity),percent(legall.sparsity),percent(ordinary.sparsity)],
+     [tr('Coefficient count (Remark 3)','Число коэффициентов (замечание 3)'),fuzzy.coefficients.length,legall.coefficients.length,ordinary.coefficients.length]]);
+}
+function drawFuzzyImage() {
+  const image=fuzzyImage(state.fuzzyNoise), p=state.fuzzyStages, kind=state.fuzzyWavelet;
+  const fuzzy=filterBank2D(image,'fuzzy',p,state.fuzzyBasis), legall=filterBank2D(image,'legall',p), ordinary=filterBank2D(image,kind,p);
+  mosaic($('fuzzy-image'),image,[{name:'x',x:0,y:0,w:image.length,h:image.length,approx:true}]);
+  mosaic($('fuzzy-mosaic'),fuzzy.mosaic,fuzzy.rects);
+  mosaic($('fuzzy-mosaic-ord'),ordinary.mosaic,ordinary.rects);
+  const rows=fuzzy.rects.slice().reverse().map((r,i)=>{const j=fuzzy.rects.length-1-i;
+    return [sub(r.name)+' <small>'+(r.approx?tr('approximation','аппроксимация'):tr('stage','уровень')+' '+r.stage)+'</small>',percent(r.share),percent(legall.rects[j].share),percent(ordinary.rects[j].share)];});
+  rows.push([tr('Relative reconstruction error','Отн. ошибка восстановления'),sci(fuzzy.error),legall.error.toExponential(1),ordinary.error.toExponential(1)],
+    [tr('Energy ratio ‖c‖²/‖x‖²','Отношение энергий ‖c‖²/‖x‖²'),fuzzy.energyRatio.toFixed(4),legall.energyRatio.toFixed(4),ordinary.energyRatio.toFixed(4)]);
+  $('fuzzyImageTable').innerHTML=compareTable([tr('Subband','Подполоса'),tr('Fuzzy (Beg–Aamir)','Нечёткий (Бег–Аамир)'),tr('Fuzzy synthesis + 5/3 dual','Нечёткий синтез + 5/3'),waveletNames()[kind]],rows);
+}
+function drawFuzzySeries() {
+  const usd=state.fuzzySeries==='usdrub'&&rates;
+  const x=usd?rates.close.map(Math.log):fuzzyTimeSeries(state.fuzzySeries==='usdrub'?'break':state.fuzzySeries);
+  const J=state.fuzzyLevels, kind=state.fuzzyWavelet, shape=state.fuzzyBasis;
+  const fuzzy=fuzzyMRA(x,J,shape), ordinary=modwtMRA(x,J,kind);
+  const span=usd?rates.year.at(-1)-rates.year[0]:x.length;
+  const axis=usd?{xTicks:Array.from({length:6},(_,k)=>1995+5*k).map(y=>[y-rates.year[0],String(y)])}:{};
+  const xLabel=usd?tr('Year','Год'):tr('Time index t','Отсчёт t'), yLabel=usd?'log(USD/RUB)':amp();
+  lines($('fuzzy-series'),[x,fuzzy.smooth,ordinary.smooth],span,xLabel,yLabel,{...axis,positive:!!usd,includeEndpoint:true,colors:[INK,FZ,OW]});
+  for (let j=1;j<=6;j++) {
+    const row=$('fuzzy-mra-row-'+j); row.hidden=j>J; row.classList.toggle('with-axis',j===J);
+    if (j<=J) lines($('fuzzy-mra-'+j),[fuzzy.details[j-1],ordinary.details[j-1]],span,xLabel,'',{...axis,includeEndpoint:true,hideTime:j<J,colors:[FZ,OW]});
+  }
+  const variance=v=>{const m=v.reduce((a,b)=>a+b,0)/v.length;return v.reduce((s,a)=>s+(a-m)**2,0)/v.length;};
+  const total=variance(x);
+  const vf=fuzzy.details.map(variance), vo=ordinary.details.map(variance);
+  const sf=vf.reduce((a,b)=>a+b,0), so=vo.reduce((a,b)=>a+b,0);
+  bars($('fuzzy-variance'),vf.map((v,j)=>[100*v/sf,100*vo[j]/so]),vf.map((_,j)=>'D'+(j+1)),tr('% of detail variance','% дисперсии деталей'),{xLabel:tr('Level j','Уровень j'),colors:[FZ,OW]});
+  $('fuzzyVariance').innerHTML=tr('Share of var(x)','Доля var(x)')+': '+tr('details','детали')+' '+percent(sf/total)+' / '+percent(so/total)+' · '+tr('smooth','гладкая')+' S<sub>'+J+'</sub> '+percent(variance(fuzzy.smooth)/total)+' / '+percent(variance(ordinary.smooth)/total)+' ('+tr('fuzzy / MODWT','нечёткий / MODWT')+')';
+  const additive=Math.max(...x.map((v,i)=>Math.abs(fuzzy.details.reduce((s,d)=>s+d[i],0)+fuzzy.smooth[i]-v)));
+  $('fuzzySeriesStats').innerHTML=tr('Fuzzy','Нечёткий')+': max |Σ d<sub>j</sub> + s<sub>J</sub> − x| = '+additive.toExponential(1)+' · MODWT: (‖W‖² + ‖V‖²) / ‖x‖² = '+ordinary.energyRatio.toFixed(6)+' · '+tr('sum of component variances / var(x)','сумма дисперсий компонент / var(x)')+': '+percent((sf+variance(fuzzy.smooth))/total)+' / '+percent((so+variance(ordinary.smooth))/total);
+  const test=varianceBreakTest(x,kind), fuzzyTest=varianceBreakTest(x,'fuzzy',shape);
+  const diagonal=test.cumulative.map((_,k)=>(k+1)/test.count);
+  lines($('fuzzy-cusum'),[fuzzyTest.cumulative,test.cumulative,diagonal],span,xLabel,'Pₖ',{...axis,positive:true,includeEndpoint:true,colors:[FZ,OW,REF]});
+  const when=k=>usd?rates.year[Math.round(k)].toFixed(1):String(Math.round(k));
+  const reject=test.statistic>test.critical;
+  $('fuzzyDiagnosis').innerHTML='√(M/2)·max|P<sub>k</sub> − k/M|: '+waveletNames()[kind]+' = '+test.statistic.toFixed(2)+' · '+tr('fuzzy','нечёткий')+' = '+fuzzyTest.statistic.toFixed(2)+' · '+tr('5% critical value','критическое значение 5%')+' 1.358 · '+tr('largest deviation at','макс. отклонение при')+' '+when(test.change)+'<br><strong>'+
+    (reject?tr('Variance break detected → Popoola’s rule: decompose, then model each component.','Обнаружена смена дисперсии → правило Популы: разложить ряд и моделировать каждую компоненту.'):tr('Homogeneous variance → Popoola’s rule (Occam’s razor): model the raw series.','Дисперсия однородна → правило Популы (бритва Оккама): моделировать исходный ряд.'))+'</strong>';
+}
 function drawFuzzy() {
+  if(state.fuzzyMode==='bank') return drawFuzzyBank();
+  if(state.fuzzyMode==='image') return drawFuzzyImage();
+  if(state.fuzzyMode==='series') return drawFuzzySeries();
   const x=fuzzySignal(state.fuzzyNoise),result=fuzzyAnalysis(x,state.fuzzyNodes,state.fuzzyBasis);
   lines($('fuzzy-approx'),[x,result.approximation,result.coarse],2,time(),amp(),{includeEndpoint:true});
   $('fuzzyStats').textContent='RMSE = '+result.rmse.toFixed(4)+' · M = '+state.fuzzyNodes+' · '+tr('coarse nodes','узлов грубой сетки')+' = '+Math.max(4,Math.round(state.fuzzyNodes/2));
@@ -290,4 +432,12 @@ async function loadEEG() {
   } catch {eegError=true;}
   render();
 }
-render();loadEEG();
+let rates, ratesError=false;
+async function loadRates() {
+  try {
+    const res=await fetch('./usdrub.json');if(!res.ok)throw Error(res.status);
+    rates=await res.json();ratesError=false;
+  } catch {ratesError=true;}
+  if(page()==='fuzzy') render();
+}
+render();loadEEG();loadRates();

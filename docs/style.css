@@ -115,3 +115,23 @@ main{width:100%;max-width:1560px;margin:0 auto;padding:28px clamp(18px,2.9vw,52p
   font-size: 13px;
   font-weight: 600;
 }
+
+/* Fuzzy wavelets section */
+.chart.square{height:auto;aspect-ratio:1/1;max-width:440px;margin:0 auto}
+.figure5{display:block;width:100%;height:auto;max-height:320px;margin-top:4px}
+.figure5 path{fill:none;stroke:#6f8f7c;stroke-width:1.2}
+.figure5 rect{fill:#eef4ec;stroke:#7da68d}
+.figure5 rect.band{fill:#fafcf8;stroke:#e2e8df}
+.figure5 text{font:11px var(--mono);fill:#224f3c}
+.figure5 text.leaf{font-weight:700;fill:#09684f}
+.figure5 text.cap{font-size:9.5px;letter-spacing:.6px;fill:#607166;text-transform:uppercase}
+.table-wrap{overflow-x:auto;margin:4px 0 12px}
+.compare{width:100%;border-collapse:collapse;font-size:13px}
+.compare th,.compare td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.compare thead th{font:600 10.5px/1.4 var(--mono);letter-spacing:.5px;text-transform:uppercase;color:#607166;background:#f6f8f4}
+.compare tbody th{font-weight:600;color:#344f3d}
+.compare td.num{font:12px/1.5 var(--mono);color:#31614a}
+.compare small{color:var(--muted);font-weight:400}
+.theory .compare{font-size:13.5px}
+.fuzzy-mra-row .stack-chart canvas{height:84px}
+.fuzzy-mra-row.with-axis .stack-chart canvas{height:128px}
