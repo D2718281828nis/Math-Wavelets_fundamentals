@@ -238,3 +238,19 @@ main{width:100%;max-width:1560px;margin:0 auto;padding:28px clamp(18px,2.9vw,52p
 .pyramid .pbox.r{cursor:default}
 .pyramid .pbox.r.good rect{fill:#eef4ec;stroke:#7da68d}
 .pyramid .pbox.r.bad rect{fill:#fde9e4;stroke:#c2553a;stroke-width:1.5}
+/* Application pages (clinic.js) */
+.chart.mid{height:212px}.chart.xtall{height:380px}.chart.xxtall{height:470px}
+.subcap{font:600 11px/1.4 var(--mono);color:#607166;margin:10px 0 2px;letter-spacing:.3px}
+.desc.wide{max-width:110ch;font-size:13px}
+.sources{margin-top:16px}.sources h2{font-size:14px;margin:0 0 6px}.sources ol{margin:0;padding-left:22px}.sources li{font-size:12px;color:var(--muted);line-height:1.55;padding:3px 0}.sources a{overflow-wrap:anywhere}
+.ex-pair{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:10px}.ex-pair figure{margin:0}.ex-pair figcaption{font:600 11px var(--mono);color:#607166;margin-bottom:4px;letter-spacing:.3px}
+.ex-arrow{font-size:22px;color:#7d9486;font-weight:700}
+.extable{border-collapse:separate;border-spacing:2px;font:12px var(--mono)}
+.extable td{width:46px;height:38px;text-align:center;border-radius:4px;border:1px solid #e2e8df;color:#172c27;position:relative;padding:0;line-height:1.1}
+.extable td span{display:block;font-weight:650}.extable td small{display:block;font-size:8.5px;color:#55685f}
+.extable td[data-excell]{cursor:pointer}.extable td[data-excell]:hover{border-color:#09684f}
+.extable td.still{opacity:.45}
+.extable td.src{outline:2.5px solid #c07839;outline-offset:-1px}
+.extable td.sel{outline:2.5px solid #133e32;outline-offset:-1px}
+.extable td:focus-visible{outline:3px solid #237ca0}
+@media(max-width:780px){.extable td{width:34px;height:32px;font-size:10px}.ex-arrow{transform:rotate(90deg)}.chart.xtall{height:330px}.chart.xxtall{height:420px}}

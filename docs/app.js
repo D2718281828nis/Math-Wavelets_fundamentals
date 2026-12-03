@@ -2,6 +2,7 @@ import {rate, size, signal, spectrum, dft, dftExample, inverseDFT, fuzzySignal, 
 import {stackPanel, drawStack} from './stack.js';
 import {lines, stems, sequence, tiling, heat, bars, mosaic, matrix, colors, waveArt} from './charts.js';
 import {theoryPage} from './theory.js';
+import {setupClinic} from './clinic.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -40,7 +41,8 @@ function names() {return {
   fuzzy:tr('Fuzzy wavelets','Нечёткие вейвлеты'),
   dwt:tr('DWT on time series','DWT для временных рядов'),
   ica:tr('Independent components','Независимые компоненты'),filter:tr('Band-pass filter','Полосовой фильтр'),
-  hilbert:tr('Hilbert envelope','Огибающая Гильберта'),detrend:tr('Detrending','Удаление тренда'),theory:tr('Theory and sources','Теория и источники')
+  hilbert:tr('Hilbert envelope','Огибающая Гильберта'),detrend:tr('Detrending','Удаление тренда'),theory:tr('Theory and sources','Теория и источники'),
+  ...clinic.names()
 };}
 function subtitles() {return {
   stack:tr('Follow a signal through the scalogram and discrete wavelet decomposition on one time axis.', 'Проследите сигнал на скейлограмме и в дискретном вейвлет-разложении на общей оси времени.'),
@@ -53,11 +55,12 @@ function subtitles() {return {
   filter:tr('Isolate a frequency band with the causal Butterworth filter from the notebook.','Выделите частотную полосу причинным фильтром Баттерворта из ноутбука.'),
   hilbert:tr('Build the analytic signal and trace its instantaneous amplitude.','Постройте аналитический сигнал и проследите за изменением его мгновенной амплитуды.'),
   detrend:tr('Fit a straight line to a drifting signal and inspect the residual.','Подберите прямую к сигналу с дрейфом и исследуйте остаток.'),
-  theory:tr('Definitions, formulas, implementation limits and primary literature for every experiment.','Определения, формулы, ограничения реализации и первоисточники для каждого эксперимента.')
+  theory:tr('Definitions, formulas, implementation limits and primary literature for every experiment.','Определения, формулы, ограничения реализации и первоисточники для каждого эксперимента.'),
+  ...clinic.subtitles()
 };}
 let sourceChosen=false;
 let eeg, eegError=false, cachedKey='', cachedPower, cachedPeak;
-const unit = k => ({freq:hz(),dftFreq1:hz(),dftFreq2:hz(),low:hz(),high:hz(),mix:'',min:'',max:'',level:'',order:'',drift:'',depth:'',fuzzyNodes:'',fuzzyNoise:'',fuzzyStages:'',fuzzyLevels:'',fuzzyStep:'',bankK:'',exLevels:'',dwtLevels:'',dwtRow:'',dwtT:''})[k];
+const unit = k => ({freq:hz(),dftFreq1:hz(),dftFreq2:hz(),low:hz(),high:hz(),mix:'',min:'',max:'',level:'',order:'',drift:'',depth:'',fuzzyNodes:'',fuzzyNoise:'',fuzzyStages:'',fuzzyLevels:'',fuzzyStep:'',bankK:'',exLevels:'',dwtLevels:'',dwtRow:'',dwtT:''})[k] ?? '';
 function slider(key,label,min,max,step=1) {
   return '<label class="control">'+label+' <input type="range" data-value="'+key+'" aria-label="'+label+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+state[key]+'"><output data-output="'+key+'">'+state[key]+' '+unit(key)+'</output></label>';
 }
@@ -469,13 +472,16 @@ function drawDWT() {
   bars($('dwt-energy'),energies.map(e=>[100*e/total]),rows.map(r=>r.label),tr('% of energy','% энергии'),{colors:[OW]});
   $('dwtEnergyText').textContent=rows.map((r,i)=>r.label+' '+percent(energies[i]/total)).join(' · ')+' · ‖c‖²/‖x‖² = '+res.energyRatio.toFixed(6);
 }
-const views={explore:overview,dft:dftView,stack:()=>source()+stackPanel(tr,state.source==='eeg'),scales:scaleView,dwt:dwtView,fuzzy:fuzzyView,ica:icaView,filter:filterView,hilbert:hilbertView,detrend:detrendView,theory:()=>theoryPage(tr)};
+// Application pages (image DWT, CT phantom, EEG/ECG, crisp vs fuzzy) live in clinic.js.
+const clinic=setupClinic({state,tr,slider,buttons,card,instruction,readout,icon,swatches,group,$,rerender:()=>render()});
+pages.push(...clinic.pages); Object.assign(paths, clinic.icons);
+const views={...clinic.views,explore:overview,dft:dftView,stack:()=>source()+stackPanel(tr,state.source==='eeg'),scales:scaleView,dwt:dwtView,fuzzy:fuzzyView,ica:icaView,filter:filterView,hilbert:hilbertView,detrend:detrendView,theory:()=>theoryPage(tr)};
 function navigation() {
   const titles=names();
-  const groups=[[tr('Analysis','Анализ'),['explore','dft','stack','dwt','scales','fuzzy','ica']],[tr('Signal processing','Обработка сигналов'),['filter','hilbert','detrend']],[tr('Reference','Справка'),['theory']]];
+  const groups=[[tr('Analysis','Анализ'),['explore','dft','stack','dwt','image','scales','fuzzy','crisp','ica']],[tr('Applications','Приложения'),['biosignals','medical']],[tr('Signal processing','Обработка сигналов'),['filter','hilbert','detrend']],[tr('Reference','Справка'),['theory']]];
   $('navigation').innerHTML=groups.map(([group,keys])=>'<h2>'+group+'</h2>'+keys.map(k=>'<a class="navlink" href="#'+k+'" '+(page()===k?'aria-current="page"':'')+'>'+icon(k)+titles[k]+'</a>').join('')).join('');
   $('notebook').innerHTML=icon('file')+tr('Source notebook','Исходный ноутбук')+' ↗';
-  const notebookFile={dft:'example DFT discrete Fourier transform.ipynb',fuzzy:'example Fuzzy wavelet.ipynb',dwt:'example DWT discrete wavelet transform.ipynb'}[page()]||'wavelets-CWT-DWT-for-EEG-ECG.ipynb';
+  const notebookFile={dft:'example DFT discrete Fourier transform.ipynb',fuzzy:'example Fuzzy wavelet.ipynb',crisp:'example Fuzzy wavelet.ipynb',dwt:'example DWT discrete wavelet transform.ipynb',image:'example DWT discrete wavelet transform.ipynb'}[page()]||'wavelets-CWT-DWT-for-EEG-ECG.ipynb';
   $('notebook').href='https://github.com/D2718281828nis/Math-Wavelets_fundamentals/blob/main/'+encodeURI(notebookFile);
   $('toplabel').textContent=tr('Signal processing laboratory','Лаборатория обработки сигналов');
   $('en').setAttribute('aria-pressed',lang==='en');$('ru').setAttribute('aria-pressed',lang==='ru');
@@ -805,6 +811,7 @@ function draw() {
   waveArt($('art'));
   const k=page();
   if(k==='theory') return;
+  if(clinic.draw[k]) {clinic.draw[k]();return;}
   if(k==='dft') {drawDFT();return;}
   if(k==='fuzzy') {drawFuzzy();return;}
   if(k==='dwt') {drawDWT();return;}
