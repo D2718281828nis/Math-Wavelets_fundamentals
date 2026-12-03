@@ -478,7 +478,7 @@ pages.push(...clinic.pages); Object.assign(paths, clinic.icons);
 const views={...clinic.views,explore:overview,dft:dftView,stack:()=>source()+stackPanel(tr,state.source==='eeg'),scales:scaleView,dwt:dwtView,fuzzy:fuzzyView,ica:icaView,filter:filterView,hilbert:hilbertView,detrend:detrendView,theory:()=>theoryPage(tr)};
 function navigation() {
   const titles=names();
-  const groups=[[tr('Analysis','Анализ'),['explore','dft','stack','dwt','image','scales','fuzzy','crisp','ica']],[tr('Applications','Приложения'),['biosignals','medical']],[tr('Signal processing','Обработка сигналов'),['filter','hilbert','detrend']],[tr('Reference','Справка'),['theory']]];
+  const groups=[[tr('Analysis','Анализ'),['explore','dft','stack','dwt','image','scales','scalefreq','fuzzy','crisp','ica']],[tr('Applications','Приложения'),['biosignals','medical']],[tr('Signal processing','Обработка сигналов'),['filter','hilbert','detrend']],[tr('Reference','Справка'),['theory']]];
   $('navigation').innerHTML=groups.map(([group,keys])=>'<h2>'+group+'</h2>'+keys.map(k=>'<a class="navlink" href="#'+k+'" '+(page()===k?'aria-current="page"':'')+'>'+icon(k)+titles[k]+'</a>').join('')).join('');
   $('notebook').innerHTML=icon('file')+tr('Source notebook','Исходный ноутбук')+' ↗';
   const notebookFile={dft:'example DFT discrete Fourier transform.ipynb',fuzzy:'example Fuzzy wavelet.ipynb',crisp:'example Fuzzy wavelet.ipynb',dwt:'example DWT discrete wavelet transform.ipynb',image:'example DWT discrete wavelet transform.ipynb'}[page()]||'wavelets-CWT-DWT-for-EEG-ECG.ipynb';

@@ -1,7 +1,7 @@
 // Application and teaching pages: 2-D DWT step by step, a brain-injury CT
 // phantom, EEG and ECG time series, and crisp versus fuzzy wavelets.
 // app.js passes its UI helpers in; this module owns state keys, views and drawing.
-import {cwtPower, fuzzyImage, rate} from './dsp.js';
+import {cwtPower, fuzzyImage, spectrum, continuousMothers} from './dsp.js';
 import {bars, mosaic, heat, colors} from './charts.js';
 import * as D from './clinic-dsp.js';
 
@@ -13,8 +13,68 @@ const defaults = {
   medLesion: 'contusion', medNoise: 0.05, medWavelet: 'db2', medT: 1, medFeature: 'texture',
   bioMode: 'eeg', bioChannel: 'O1-G2', bioWin: 10, bioK: 4,
   bioRhythm: 'pvc', bioHR: 72, bioBW: 0.4, bioPL: 0.15, bioEMG: 0.08,
-  cfProbe: 0.37, cfNodes: 12, cfShift: 0, cfNoise: 0.25, cfT: 1, cfW: 0.5
+  cfProbe: 0.37, cfNodes: 12, cfShift: 0, cfNoise: 0.25, cfT: 1, cfW: 0.5,
+  sfMother: 'morl', sfRate: '128', sfMin: 3, sfMax: 96, sfCount: 25, sfSpacing: 'linear', sfSignal: 'chirp', sfProbe: 16
 };
+// Central frequencies Fc (cycles per sample at scale 1). pywt.central_frequency
+// takes the FFT peak of psi sampled on 2^8 points of its support, so its value
+// is quantised; the analytic value is the peak omega / 2pi of the formula used here.
+const centralFc = {morl: {pywt: 0.8125, exact: 5 / (2 * Math.PI)}, mexh: {pywt: 0.25, exact: Math.SQRT2 / (2 * Math.PI)}, gaus1: {pywt: 0.2, exact: Math.SQRT2 / (2 * Math.PI)}};
+const palette = [[33, 30, 69], [56, 79, 152], [25, 140, 155], [122, 203, 154], [250, 231, 154]];
+// Scalogram with a scale axis on the left and the matching frequency axis on the right.
+function dualHeat(canvas, rows, o) {
+  const {ctx, w, h} = surface(canvas);
+  const left = 50, right = w - 58, top = 14, bottom = h - 34, {aMin, aMax, log, freq, duration, probe} = o;
+  const aAt = y => { const u = (y - top) / (bottom - top); return log ? aMin * (aMax / aMin) ** u : aMin + (aMax - aMin) * u; };
+  const yAt = a => top + (log ? Math.log(a / aMin) / Math.log(aMax / aMin) : (a - aMin) / (aMax - aMin)) * (bottom - top);
+  const H = Math.max(1, Math.round(bottom - top)), n = rows[2].length, W = Math.min(n, Math.max(1, Math.round(right - left)));
+  const off = document.createElement('canvas'); off.width = W; off.height = H;
+  const inner = off.getContext('2d'), px = inner.createImageData(W, H);
+  let ref = 1e-12;
+  // Power divided by scale (Torrence–Compo rectification) so no scale is favoured.
+  for (let a = Math.max(2, Math.floor(aMin)); a <= Math.min(rows.length - 1, Math.ceil(aMax)); a++) for (const v of rows[a]) ref = Math.max(ref, v / a);
+  for (let y = 0; y < H; y++) {
+    const ai = Math.min(rows.length - 1, Math.max(2, Math.round(aAt(top + (y + 0.5) / H * (bottom - top))))), row = rows[ai];
+    for (let x = 0; x < W; x++) {
+      const i0 = Math.floor(x / W * n), i1 = Math.max(i0 + 1, Math.floor((x + 1) / W * n));
+      let v = 0; for (let i = i0; i < i1; i++) v += row[i]; v /= (i1 - i0) * ai;
+      const t = Math.min(1, Math.max(0, 1 + 10 * Math.log10(Math.max(v / ref, 1e-12)) / 36)) * 4, j = Math.min(3, Math.floor(t));
+      const c = palette[j].map((p0, k) => p0 + (palette[j + 1][k] - p0) * (t - j));
+      px.data.set([c[0], c[1], c[2], 255], 4 * (y * W + x));
+    }
+  }
+  inner.putImageData(px, 0, 0);
+  ctx.drawImage(off, left, top, right - left, bottom - top);
+  ctx.font = mono; ctx.textBaseline = 'middle'; ctx.fillStyle = '#57675c';
+  ctx.textAlign = 'left'; ctx.fillText(o.leftLabel, 1, 6); ctx.textAlign = 'right'; ctx.fillText(o.rightLabel, w - 1, 6);
+  // Left: evenly spaced scales. Right: round frequencies at their (uneven) scale positions.
+  const aStep = niceStep((aMax - aMin) / 6);
+  const ticksA = log ? [2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128].filter(a => a >= aMin && a <= aMax) : [];
+  if (!log) for (let a = Math.ceil(aMin / aStep) * aStep; a <= aMax + 1e-9; a += aStep) ticksA.push(a);
+  ctx.textAlign = 'right';
+  for (const a of ticksA) { ctx.fillText(label(a), left - 6, yAt(a)); ctx.fillRect(left - 4, yAt(a), 4, 1); }
+  const fHi = freq(aMin), fLo = freq(aMax), cand = [];
+  for (const d of [0.01, 0.1, 1, 10, 100, 1000]) for (const m of [1, 1.5, 2, 3, 4, 5, 6, 8]) cand.push(d * m);
+  let last = -1e9;
+  ctx.textAlign = 'left';
+  for (const f of cand.filter(f => f >= fLo && f <= fHi).sort((a, b) => b - a)) {
+    const y = yAt(freq.inverse(f));
+    if (y - last < 15) continue;
+    last = y;
+    ctx.fillText(label(f), right + 7, y); ctx.fillRect(right, y, 4, 1);
+  }
+  ctx.textAlign = 'center';
+  const ts = niceStep(duration / (w < 360 ? 4 : 8));
+  for (let t = 0; t <= duration + 1e-9; t += ts) ctx.fillText(label(Number(t.toFixed(4))), left + t / duration * (right - left), bottom + 10);
+  ctx.fillText(o.xLabel, (left + right) / 2, h - 6);
+  if (probe >= aMin && probe <= aMax) {
+    const y = yAt(probe);
+    ctx.strokeStyle = '#fff'; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#c07839'; ctx.fillRect(0, y - 8, left - 2, 16); ctx.fillRect(right + 2, y - 8, w - right - 2, 16);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.fillText(label(probe), left - 6, y); ctx.textAlign = 'left'; ctx.fillText(label(Number(freq(probe).toPrecision(3))), right + 6, y);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Canvas helpers (same look as charts.js).
@@ -197,11 +257,13 @@ export function setupClinic(ui) {
 
   const names = () => ({
     image: tr('DWT of an image, step by step', 'DWT изображения по шагам'),
+    scalefreq: tr('Scale to frequency', 'Масштаб → частота'),
     crisp: tr('Crisp vs fuzzy wavelets', 'Чёткие и нечёткие вейвлеты'),
     biosignals: tr('EEG and ECG', 'ЭЭГ и ЭКГ'),
     medical: tr('Brain injury on CT', 'Черепно-мозговая травма на КТ')
   });
   const subtitles = () => ({
+    scalefreq: tr('How pywt.scale2frequency turns a CWT scale into hertz: the f = Fc·fs/a hyperbola, scale grids and a scalogram with both axes at once.', 'Как pywt.scale2frequency переводит масштаб CWT в герцы: гипербола f = Fc·fs/a, сетки масштабов и скейлограмма сразу с двумя осями.'),
     image: tr('Work through an 8 × 8 block by hand, then watch every row and column pass of the 2-D DWT on a real image, and compress it.', 'Разберите блок 8 × 8 вручную, затем проследите каждый проход по строкам и столбцам двумерного DWT на изображении и сожмите его.'),
     crisp: tr('Compare crisp blocks and fuzzy memberships: partition, approximation, shift sensitivity and thresholding — and see why the fuzzy version is used.', 'Сравните чёткие блоки и нечёткие функции принадлежности: разбиение, аппроксимация, чувствительность к сдвигу и пороговая обработка — и почему используют нечёткий вариант.'),
     biosignals: tr('Real 32-second, 8-channel EEG split into δ–γ rhythms with artifact suppression, and an ECG cleaned and segmented beat by beat.', 'Реальная 32-секундная 8-канальная ЭЭГ, разложенная на ритмы δ–γ с подавлением артефакта, и ЭКГ, очищенная и размеченная по ударам.'),
@@ -385,7 +447,7 @@ export function setupClinic(ui) {
     eegLoading = true;
     fetch('./eeg_long.json').then(r => { if (!r.ok) throw Error(r.status); return r.json(); })
       .then(d => { eegLong = d; eegLongError = false; }).catch(() => { eegLongError = true; })
-      .finally(() => { eegLoading = false; if (location.hash === '#biosignals') ui.rerender(); });
+      .finally(() => { eegLoading = false; if (location.hash === '#biosignals' || location.hash === '#scalefreq') ui.rerender(); });
   }
   function biosignalsView() {
     const mode = buttons('bioMode', [['eeg', tr('EEG · recorded', 'ЭЭГ · запись')], ['ecg', tr('ECG · simulated', 'ЭКГ · модель')]]);
@@ -596,6 +658,119 @@ export function setupClinic(ui) {
     $('cfDenoiseOut').textContent = 'SNR ' + tr('noisy', 'вход') + ' ' + f1(D.snrDb(noisy, clean)) + ' · ' + tr('hard', 'жёсткий') + ' ' + f1(D.snrDb(hard, clean)) + ' · ' + tr('fuzzy', 'нечёткий') + ' ' + f1(D.snrDb(fz, clean)) + ' dB';
   }
 
+  // ------------------------------------------------------- scale ↔ frequency
+  const motherNames = {morl: 'Morlet', mexh: 'Mexican hat', gaus1: 'Gaussian 1'};
+  function scaleFreqView() {
+    const fs = Number(state.sfRate);
+    if (state.sfSignal === 'eeg' && fs !== 128) state.sfSignal = 'chirp';
+    if (state.sfSignal === 'eeg') eegLoad();
+    const head = '<section class="card source"><h2>' + tr('Mother wavelet and sampling', 'Материнский вейвлет и дискретизация') + '</h2>' + buttons('sfMother', Object.entries(motherNames)) +
+      '<span class="metrics">512 ' + tr('samples', 'отсчётов') + ' · Δt = 1/fs</span><div class="controls">' +
+      group(tr('Sampling rate fs', 'Частота дискретизации fs'), buttons('sfRate', [['64', '64 ' + tr('Hz', 'Гц')], ['128', '128 ' + tr('Hz (EEG)', 'Гц (ЭЭГ)')], ['256', '256 ' + tr('Hz (ECG)', 'Гц (ЭКГ)')]])) +
+      slider('sfMin', tr('scale_min', 'scale_min'), 2, 40) + slider('sfMax', tr('scale_max', 'scale_max'), 24, 128) +
+      slider('sfCount', tr('Number of scales', 'Число масштабов'), 5, 60) + group(tr('Spacing', 'Шаг'), buttons('sfSpacing', [['linear', 'np.linspace'], ['log', 'np.logspace']])) + '</div></section>';
+    const code = '<pre class="code">' + [
+      'scales = np.' + (state.sfSpacing === 'log' ? 'logspace(np.log10(scale_min), np.log10(scale_max), num=' + state.sfCount + ')' : 'linspace(scale_min, scale_max, num=' + state.sfCount + ', endpoint=True)'),
+      "wavelet_core = '" + state.sfMother + "'",
+      'dt = 1 / fs                                   # fs = ' + fs + ' Hz',
+      'coef, freqs = pywt.cwt(y, scales, wavelet_core, sampling_period=dt)',
+      'f = pywt.scale2frequency(wavelet_core, scales) / dt   # = Fc / (a·dt)'].join('\n') + '</pre>';
+    const why = '<section class="card"><div class="cardhead">' + icon('theory') + '<h2>' + tr('From scale to frequency', 'От масштаба к частоте') + '</h2><span class="meta">f = Fc / (a·Δt)</span></div>' +
+      '<p class="desc wide">' + tr('The CWT is computed on a grid of <b>scales</b> a: the mother wavelet ψ(t) is stretched to ψ(t/a). Stretching by a divides every frequency of ψ by a. If the mother oscillates at Fc cycles per sample (its <i>central frequency</i>), the stretched wavelet oscillates at Fc / a cycles per sample, i.e. at f = Fc / (a·Δt) = Fc·fs / a hertz. That is exactly what <code>pywt.scale2frequency(wavelet, a) / dt</code> computes in the notebook. The relation is a hyperbola: equal steps in scale give large frequency steps at small scales and tiny ones at large scales.', 'CWT вычисляется на сетке <b>масштабов</b> a: материнский вейвлет ψ(t) растягивается до ψ(t/a). Растяжение в a раз делит все частоты ψ на a. Если материнский вейвлет колеблется с частотой Fc циклов на отсчёт (его <i>центральная частота</i>), то растянутый колеблется с частотой Fc / a циклов на отсчёт, т. е. f = Fc / (a·Δt) = Fc·fs / a герц. Именно это вычисляет <code>pywt.scale2frequency(wavelet, a) / dt</code> в ноутбуке. Зависимость — гипербола: равные шаги по масштабу дают крупные шаги по частоте на малых масштабах и крошечные — на больших.') + '</p>' + code + '</section>';
+    const sigs = [['chirp', tr('Chirp fs/64 → fs/5', 'Чирп fs/64 → fs/5')], ['tones', tr('Tone fs/16 + burst fs/4', 'Тон fs/16 + всплеск fs/4')], ['eeg', tr('EEG O1 (128 Hz only)', 'ЭЭГ O1 (только 128 Гц)'), fs !== 128]];
+    return head + why +
+      '<div class="grid">' + card('sf-curve', tr('Frequency versus scale', 'Частота в зависимости от масштаба'), tr('The notebook figure: plt.plot(scales, freqs, ".-"). Each dot is one scale of the grid; the orange dot is the probe scale.', 'Рисунок из ноутбука: plt.plot(scales, freqs, ".-"). Каждая точка — один масштаб сетки; оранжевая — выбранный масштаб.'),
+        {grid: true, icon: 'scales', height: 'mid', controls: slider('sfProbe', tr('Probe scale a', 'Выбранный масштаб a'), 2, 128), foot: readout('sfCurveOut')}) +
+      card('sf-spacing', tr('Where the grid points land in frequency', 'Куда попадают точки сетки по частоте'), tr('Top row: the chosen scales, bottom row: the same points converted to hertz, joined by lines. With np.linspace most points crowd into low frequencies; np.logspace spaces them evenly in octaves.', 'Верхний ряд — выбранные масштабы, нижний — те же точки в герцах, соединённые линиями. С np.linspace большинство точек скапливается на низких частотах; np.logspace распределяет их равномерно по октавам.'),
+        {grid: true, icon: 'spectrum', height: 'mid', foot: readout('sfSpacingOut')}) + '</div>' +
+      card('sf-heat', tr('Scalogram with two axes: scale (left) and frequency (right)', 'Скейлограмма с двумя осями: масштаб (слева) и частота (справа)'), tr('Like the dual-axis figure in the notebook (ax2 = ax1.twinx() with scale2frequency as tick formatter). The left axis is uniform in scale; the right one carries round frequencies at their true, uneven positions. Power is divided by the scale so that no scale is favoured. The dashed line is the probe scale.', 'Как двухосевой рисунок в ноутбуке (ax2 = ax1.twinx() с scale2frequency в форматтере делений). Левая ось равномерна по масштабу, правая показывает круглые частоты в их истинных, неравномерных положениях. Мощность делится на масштаб, чтобы ни один масштаб не получал преимущества. Пунктир — выбранный масштаб.'),
+        {height: 'xtall', icon: 'scales', controls: buttons('sfSignal', sigs), foot: '<div class="legend">' + tr('Relative power', 'Относительная мощность') + ' <span>−36 <i class="barlegend"></i> 0 dB</span></div>' + readout('sfHeatOut')}) +
+      '<div class="grid">' + card('sf-atom', tr('The wavelet at the probe scale', 'Вейвлет на выбранном масштабе'), tr('ψ(t/a)/√a sampled at Δt = 1/fs. A larger scale stretches it in time.', 'ψ(t/a)/√a с шагом Δt = 1/fs. Больший масштаб растягивает его во времени.'), {grid: true, height: 'mid'}) +
+        card('sf-spec', tr('Its spectrum: where the frequency comes from', 'Его спектр: откуда берётся частота'), tr('|FFT| of the sampled wavelet. The measured peak sits at Fc·fs / a. The green line uses the analytic Fc = ω₀/2π, the orange one the quantised Fc of pywt.central_frequency.', '|FFT| дискретного вейвлета. Измеренный пик находится в Fc·fs / a. Зелёная линия — аналитическая Fc = ω₀/2π, оранжевая — квантованная Fc из pywt.central_frequency.'),
+          {grid: true, height: 'mid', icon: 'spectrum', foot: swatches([[tr('analytic Fc', 'аналитическая Fc'), FZ], ['pywt Fc', OW]]) + readout('sfSpecOut')}) + '</div>' +
+      '<section class="card"><div class="cardhead">' + icon('theory') + '<h2>' + tr('Scale grid as a table', 'Сетка масштабов в виде таблицы') + '</h2></div><div class="table-wrap" id="sfTable"></div></section>' +
+      instruction(tr('Switch fs between 64, 128 and 256 Hz: the scalogram in the scale axis does not change at all — only the frequency labels on the right are multiplied. Then switch np.linspace to np.logspace and watch the dots in “Where the grid points land” spread out evenly.', 'Переключайте fs между 64, 128 и 256 Гц: скейлограмма по оси масштабов не меняется совсем — умножаются только подписи частот справа. Затем замените np.linspace на np.logspace и посмотрите, как точки на рисунке «Куда попадают точки сетки» распределяются равномерно.')) +
+      sources([doi('C. Torrence, G. P. Compo. “A Practical Guide to Wavelet Analysis.” <i>Bull. Amer. Meteor. Soc.</i> 79(1) (1998), 61–78.', '10.1175/1520-0477(1998)079<0061:APGTWA>2.0.CO;2'),
+        doi('G. R. Lee, R. Gommers, F. Wasilewski, K. Wohlfahrt, A. O’Leary. “PyWavelets: A Python Package for Wavelet Analysis.” <i>Journal of Open Source Software</i> 4(36) (2019), 1237.', '10.21105/joss.01237')]);
+  }
+  function sfScales() {
+    const lo = Math.min(state.sfMin, state.sfMax - 2), hi = state.sfMax, n = state.sfCount;
+    return Array.from({length: n}, (_, i) => state.sfSpacing === 'log' ? lo * (hi / lo) ** (i / (n - 1)) : lo + (hi - lo) * i / (n - 1));
+  }
+  function sfSignal(fs) {
+    if (state.sfSignal === 'eeg') {
+      if (!eegLong) return null;
+      const v = eegLong.channels['O1-G2'].slice(0, 512), m = D.mean(v);
+      return v.map(x => x - m);
+    }
+    const N = 512, T = N / fs;
+    return Array.from({length: N}, (_, i) => {
+      const t = i / fs;
+      if (state.sfSignal === 'tones') return Math.sin(2 * Math.PI * fs / 16 * t) + 0.9 * Math.exp(-0.5 * ((t - 0.6 * T) / (0.08 * T)) ** 2) * Math.sin(2 * Math.PI * fs / 4 * t);
+      const f0 = fs / 64, f1 = fs / 5;
+      return Math.sin(2 * Math.PI * (f0 * t + (f1 - f0) * t * t / (2 * T)));
+    });
+  }
+  function drawScaleFreq() {
+    const fs = Number(state.sfRate), mother = state.sfMother, Fc = centralFc[mother], hz = tr('Hz', 'Гц');
+    const fOf = a => Fc.pywt * fs / a;
+    const scales = sfScales(), freqs = scales.map(fOf), probe = state.sfProbe;
+    plot($('sf-curve'), [{data: null, points: scales.map((a, i) => [a, freqs[i]]), color: FZ, radius: 2.8}, {data: null, points: [[probe, fOf(probe)]], color: OW, radius: 5}],
+      {x0: 0, x1: 130, yMin: 0, yMax: fOf(Math.max(2, Math.min(...scales))) * 1.08, xLabel: tr('scale a', 'масштаб a'), yLabel: tr('frequency, Hz', 'частота, Гц'),
+        vlines: [{x: probe, color: '#c07839'}], hlines: [{y: fOf(probe), color: '#c07839'}]});
+    {
+      // Connect the dots with the hyperbola itself.
+      const c = $('sf-curve'), ctx = c.getContext('2d'), {width: w, height: h} = c.getBoundingClientRect();
+      const left = 50, right = w - 10, top = 21, bottom = h - 34, yMax = fOf(Math.max(2, Math.min(...scales))) * 1.08;
+      ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip();
+      ctx.strokeStyle = FZ; ctx.lineWidth = 1.2; ctx.beginPath();
+      for (let a = Math.min(...scales); a <= Math.max(...scales); a += 0.25) { const x = left + a / 130 * (right - left), y = bottom - fOf(a) / yMax * (bottom - top); if (a === Math.min(...scales)) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+      ctx.stroke(); ctx.restore();
+    }
+    $('sfCurveOut').textContent = 'a = ' + probe + ' → f = ' + Fc.pywt + ' × ' + fs + ' / ' + probe + ' = ' + fOf(probe).toFixed(3) + ' ' + hz + ' · ' + tr('period', 'период') + ' ' + (probe / (Fc.pywt * fs)).toFixed(3) + ' ' + sec() + ' · ' + tr('Nyquist', 'Найквист') + ' ' + fs / 2 + ' ' + hz;
+    {
+      // Two parallel axes: scale (top, linear) and frequency (bottom, log), joined point by point.
+      const c = $('sf-spacing'), {ctx, w, h} = surface(c), left = 20, right = w - 20, yA = 40, yF = h - 46;
+      const aLo = 2, aHi = 130, fLo = fOf(aHi), fHi = fOf(aLo);
+      const xa = a => left + (a - aLo) / (aHi - aLo) * (right - left), xf = f => left + Math.log(f / fLo) / Math.log(fHi / fLo) * (right - left);
+      ctx.font = mono; ctx.fillStyle = '#57675c'; ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left'; ctx.fillText(tr('scale a (linear axis)', 'масштаб a (линейная ось)'), left, 12); ctx.fillText(tr('frequency, Hz (log axis)', 'частота, Гц (логарифмическая ось)'), left, h - 8);
+      ctx.strokeStyle = '#9aa79f'; ctx.lineWidth = 1;
+      for (const y of [yA, yF]) { ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke(); }
+      ctx.textAlign = 'center';
+      for (const a of [2, 16, 32, 48, 64, 80, 96, 112, 128]) { ctx.fillRect(xa(a), yA - 4, 1, 8); ctx.fillText(String(a), xa(a), yA - 13); }
+      for (const d of [0.1, 1, 10, 100]) for (const m of [1, 2, 5]) { const f = d * m; if (f < fLo || f > fHi) continue; ctx.fillRect(xf(f), yF - 4, 1, 8); ctx.fillText(label(f), xf(f), yF + 13); }
+      scales.forEach((a, i) => {
+        ctx.strokeStyle = '#19755855'; ctx.beginPath(); ctx.moveTo(xa(a), yA); ctx.lineTo(xf(freqs[i]), yF); ctx.stroke();
+        for (const [x, y] of [[xa(a), yA], [xf(freqs[i]), yF]]) { ctx.fillStyle = FZ; ctx.beginPath(); ctx.arc(x, y, 3, 0, 2 * Math.PI); ctx.fill(); }
+      });
+      ctx.strokeStyle = OW; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(xa(probe), yA); ctx.lineTo(xf(fOf(probe)), yF); ctx.stroke();
+      const octaves = Math.log2(Math.max(...freqs) / Math.min(...freqs)), below = freqs.filter(f => f < Math.sqrt(Math.max(...freqs) * Math.min(...freqs))).length;
+      $('sfSpacingOut').textContent = scales.length + ' ' + tr('scales cover', 'масштабов покрывают') + ' ' + Math.min(...freqs).toFixed(2) + '–' + Math.max(...freqs).toFixed(2) + ' ' + hz + ' (' + octaves.toFixed(1) + ' ' + tr('octaves', 'октав') + ') · ' + below + ' ' + tr('of them lie in the lower half of the octaves', 'из них — в нижней половине октав');
+    }
+    const x = sfSignal(fs), heatCard = $('sf-heat');
+    if (!x) { $('sfHeatOut').textContent = tr('Loading the EEG excerpt…', 'Загрузка фрагмента ЭЭГ…'); return; }
+    const aMin = Math.max(2, Math.min(state.sfMin, state.sfMax - 2)), aMax = state.sfMax;
+    const rows = cached(['sfcwt', state.sfSignal, fs, mother, aMax].join('/'), () => cwtPower(x, mother, aMax));
+    const freq = a => fOf(a); freq.inverse = f => Fc.pywt * fs / f;
+    dualHeat(heatCard, rows, {aMin, aMax, log: state.sfSpacing === 'log', freq, duration: x.length / fs, probe, xLabel: tr('Time (s)', 'Время (с)'), leftLabel: tr('scale a', 'масштаб a'), rightLabel: tr('f, Hz', 'f, Гц')});
+    let best = 2, bestE = -1;
+    for (let a = aMin; a <= aMax; a++) { const e = rows[a].reduce((s0, v) => s0 + v, 0) / a; if (e > bestE) { bestE = e; best = a; } }
+    $('sfHeatOut').textContent = tr('Scale axis', 'Ось масштабов') + ' ' + aMin + '–' + aMax + ' ↔ ' + tr('frequency axis', 'ось частот') + ' ' + fOf(aMax).toFixed(2) + '–' + fOf(aMin).toFixed(2) + ' ' + hz + ' · ' + tr('strongest scale', 'самый мощный масштаб') + ' a = ' + best + ' ≈ ' + fOf(best).toFixed(1) + ' ' + hz;
+    const {sample} = continuousMothers[mother], a = probe, radius = Math.ceil(5 * a);
+    const atom = Array.from({length: 2 * radius + 1}, (_, k) => sample((k - radius) / a) / Math.sqrt(a));
+    plot($('sf-atom'), [{data: atom, color: FZ, width: 1.6, endpoint: true}], {x0: -radius / fs, x1: radius / fs, xLabel: tr('Time (s)', 'Время (с)'), yLabel: 'ψ(t/a)/√a'});
+    const L = 8192, padded = new Array(L).fill(0);
+    atom.forEach((v, k) => { padded[k] = v; });
+    const amp = spectrum(padded), fAxis = i => i * fs / L, peak = amp.indexOf(Math.max(...amp)), fMax = Math.min(fs / 2, 4 * Fc.exact * fs / a);
+    const shown = amp.slice(0, Math.max(8, Math.round(fMax / fs * L)));
+    plot($('sf-spec'), [{data: shown, color: '#41534a', width: 1.5}], {x1: shown.length * fs / L, yMin: 0, xLabel: tr('frequency, Hz', 'частота, Гц'), yLabel: '|Ψ|',
+      vlines: [{x: Fc.exact * fs / a, color: FZ, dash: [2, 0]}, {x: Fc.pywt * fs / a, color: OW}]});
+    $('sfSpecOut').textContent = tr('Measured peak', 'Измеренный пик') + ' ' + fAxis(peak).toFixed(3) + ' ' + hz + ' · ' + tr('analytic', 'аналитически') + ' ' + Fc.exact.toFixed(4) + '·fs/a = ' + (Fc.exact * fs / a).toFixed(3) + ' · pywt ' + Fc.pywt + '·fs/a = ' + (Fc.pywt * fs / a).toFixed(3) + ' ' + hz + (mother === 'gaus1' ? '' : ' · ' + tr('difference', 'разница') + ' ' + (100 * Math.abs(Fc.pywt / Fc.exact - 1)).toFixed(1) + '%');
+    $('sfTable').innerHTML = '<table class="compare"><thead><tr><th>#</th><th>' + tr('scale a', 'масштаб a') + '</th><th>scale2frequency(a)</th><th>f = ·/dt, ' + hz + '</th><th>' + tr('period', 'период') + ', ' + sec() + '</th><th>Δf ' + tr('to next', 'до следующего') + ', ' + hz + '</th></tr></thead><tbody>' +
+      scales.map((s0, i) => '<tr><td class="num">' + i + '</td><td class="num">' + s0.toFixed(2) + '</td><td class="num">' + (Fc.pywt / s0).toFixed(5) + '</td><td class="num">' + freqs[i].toFixed(3) + '</td><td class="num">' + (1 / freqs[i]).toFixed(3) + '</td><td class="num">' + (i < scales.length - 1 ? (freqs[i] - freqs[i + 1]).toFixed(3) : '—') + '</td></tr>').join('') + '</tbody></table>';
+  }
+
   // -------------------------------------------------------------- wiring
   const $main = $('main');
   const pickCell = el => {
@@ -610,9 +785,10 @@ export function setupClinic(ui) {
   $main.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && pickCell(e.target)) e.preventDefault(); });
   $main.addEventListener('change', e => { if (e.target.id === 'bioChannel') { state.bioChannel = e.target.value; draw.biosignals(); } });
 
-  const views = {image: imageView, medical: medicalView, biosignals: biosignalsView, crisp: crispView};
-  const draw = {image: drawImage, medical: drawMedical, biosignals: () => state.bioMode === 'ecg' ? drawECG() : drawEEG(), crisp: drawCrisp};
+  const views = {image: imageView, medical: medicalView, biosignals: biosignalsView, crisp: crispView, scalefreq: scaleFreqView};
+  const draw = {scalefreq: drawScaleFreq, image: drawImage, medical: drawMedical, biosignals: () => state.bioMode === 'ecg' ? drawECG() : drawEEG(), crisp: drawCrisp};
   const icons = {
+    scalefreq: 'M4 4v16h16 M7 7q2 9 13 10 M4 9h2 M4 14h2 M18 20v-2',
     image: 'M3 4h18v16H3z M3 15l5-5 4 4 3-3 6 6 M15 8.5a1.5 1.5 0 1 0 .01 0',
     crisp: 'M2 18h5V6h5v12 M12 18l5-12 5 12',
     biosignals: 'M2 12h4l2-5 3 11 3-14 2 8h6',

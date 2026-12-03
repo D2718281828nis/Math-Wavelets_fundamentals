@@ -170,7 +170,7 @@ export function hilbert(x) {
 
 // Real-valued mothers sampled at integer scales, with zero extension at the edges.
 // omega is the angular frequency of the mother's spectral peak at unit scale.
-const continuousMothers = {
+export const continuousMothers = {
   morl: {
     omega: 5,
     sample: u => (Math.cos(5*u) - Math.exp(-12.5)) * Math.exp(-0.5*u*u)

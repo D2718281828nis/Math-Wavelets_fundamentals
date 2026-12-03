@@ -254,3 +254,4 @@ main{width:100%;max-width:1560px;margin:0 auto;padding:28px clamp(18px,2.9vw,52p
 .extable td.sel{outline:2.5px solid #133e32;outline-offset:-1px}
 .extable td:focus-visible{outline:3px solid #237ca0}
 @media(max-width:780px){.extable td{width:34px;height:32px;font-size:10px}.ex-arrow{transform:rotate(90deg)}.chart.xtall{height:330px}.chart.xxtall{height:420px}}
+pre.code{background:#f2f6ef;color:#224f3c;font:12px/1.6 var(--mono);padding:10px 12px;border-radius:6px;overflow-x:auto;margin:8px 0 0}
