@@ -277,7 +277,8 @@ export function setupClinic(ui) {
     const head = '<section class="card source"><h2>' + tr('Image', 'Изображение') + '</h2>' +
       buttons('imgSource', [['shapes', tr('Shapes', 'Фигуры')], ['orient', tr('Stripes and edges', 'Полосы и края')], ['phantom', tr('Brain CT phantom', 'Фантом КТ мозга')]]) +
       '<span class="metrics">256 × 256 · ' + tr('periodic boundary', 'периодическая граница') + '</span><div class="controls">' +
-      group(tr('Wavelet', 'Вейвлет'), buttons('imgWavelet', [['haar', 'Haar'], ['db2', 'Daubechies D4'], ['db4', 'db4']])) + slider('imgLevels', tr('Levels J', 'Уровни J'), 1, 3) + '</div></section>';
+      group(tr('Wavelet', 'Вейвлет'), buttons('imgWavelet', [['haar', 'Haar'], ['db2', 'D4 · db2'], ['db4', 'db4 · D8']])) + slider('imgLevels', tr('Levels J', 'Уровни J'), 1, 3) +
+      '<p class="desc wide" id="imgWaveletNote" style="margin:0;flex-basis:100%"></p></div></section>';
     const steps = [['1', '1 · ' + tr('rows', 'строки')], ['2', '2 · ' + tr('columns', 'столбцы')], ['3', '3 · ' + tr('rows, level 2', 'строки, ур. 2')], ['4', '4 · ' + tr('columns, level 2', 'столбцы, ур. 2')]];
     return head +
       '<section class="card panel"><div class="cardhead">' + icon('dwt') + '<h2>' + tr('Worked example: 8 × 8 pixels by hand', 'Разбор вручную: 8 × 8 пикселей') + '</h2><span class="meta">Haar · (a+b)/2 · (a−b)/2</span></div>' +
@@ -290,9 +291,9 @@ export function setupClinic(ui) {
       twoCanvas(tr('Follow one line through the step', 'Одна линия до и после шага'), tr('Left half after the step: low-pass output (a squeezed copy). Right half: high-pass output, non-zero only where the line crosses an edge or texture.', 'Левая половина после шага — выход НЧ-фильтра (сжатая копия). Правая — выход ВЧ-фильтра, ненулевой только там, где линия пересекает край или текстуру.'),
         [['img-before', tr('Before the step', 'До шага')], ['img-after', tr('After the step: [ low | high ]', 'После шага: [ НЧ | ВЧ ]')]], {icon: 'filter', foot: readout('imgEnergy')}) + '</div>' +
       '<div class="grid">' + card('img-recon', tr('Compression: keep the largest coefficients', 'Сжатие: оставить крупнейшие коэффициенты'), tr('All J levels are computed, LL is kept, and only the chosen share of detail coefficients with the largest magnitude survives. Then the inverse DWT rebuilds the image.', 'Вычисляются все J уровней, LL сохраняется, а из коэффициентов деталей остаётся только выбранная доля наибольших по модулю. Затем обратное DWT восстанавливает изображение.'),
-        {grid: true, height: 'square', icon: 'scales', controls: slider('imgKeep', tr('Detail coefficients kept, %', 'Сохранено деталей, %'), 1, 50), foot: readout('imgPsnr')}) +
+        {grid: true, height: 'square', icon: 'scales', controls: slider('imgKeep', tr('Detail coefficients kept, %', 'Сохранено деталей, %'), 1, 50), foot: readout('imgPsnr') + readout('imgCompare')}) +
       card('img-error', tr('What was lost', 'Что потеряно'), tr('Reconstruction minus original, scaled symmetrically. Errors concentrate at edges, where the discarded small details lived.', 'Восстановление минус оригинал в симметричной шкале. Ошибки сосредоточены на краях, где находились отброшенные мелкие детали.'), {grid: true, height: 'square'}) + '</div>' +
-      instruction(tr('Choose “Stripes and edges”, set the step to 2: vertical stripes go to HL₁, horizontal stripes to LH₁, the checkerboard to HH₁ and the disk leaves a thin ring in all three. Then keep only 5% of details and compare Haar with db4.', 'Выберите «Полосы и края» и шаг 2: вертикальные полосы попадают в HL₁, горизонтальные — в LH₁, шахматная доска — в HH₁, а круг оставляет тонкое кольцо во всех трёх. Затем оставьте 5% деталей и сравните Haar с db4.')) +
+      instruction(tr('Choose “Stripes and edges”, set the step to 2: vertical stripes go to HL₁, horizontal stripes to LH₁, the checkerboard splits between HL₁ and LH₁ with only its corners in HH₁, and the disk leaves a thin ring in all three. Then compare the wavelets in the line under PSNR: on stripes (flat blocks) Haar becomes exact once 10–20% of details are kept; on “Shapes” (gradient and waves) db4 wins by 8–13 dB at 5%.', 'Выберите «Полосы и края» и шаг 2: вертикальные полосы попадают в HL₁, горизонтальные — в LH₁, шахматная доска делится между HL₁ и LH₁, и только её углы попадают в HH₁, а круг оставляет тонкое кольцо во всех трёх. Затем сравните вейвлеты в строке под PSNR: на полосах (ровные блоки) Хаар становится точным, когда сохранено 10–20% деталей; на «Фигурах» (градиент и волны) db4 выигрывает 8–13 дБ при 5%.')) +
       sources([doi('S. Mallat. “A Theory for Multiresolution Signal Decomposition: The Wavelet Representation.” <i>IEEE TPAMI</i> 11(7) (1989), 674–693.', '10.1109/34.192463'),
         doi('M. Antonini, M. Barlaud, P. Mathieu, I. Daubechies. “Image Coding Using Wavelet Transform.” <i>IEEE Trans. Image Processing</i> 1(2) (1992), 205–220.', '10.1109/83.136597')]);
   }
@@ -343,10 +344,16 @@ export function setupClinic(ui) {
         (src.op.dir === 'rows' ? tr('neighbours in a row', 'соседи по строке') : tr('neighbours in a column', 'соседи по столбцу')) + ' (' + src.cells.map(([r, c]) => r + ',' + c).join(' & ') + ')';
     }
   }
+  let lastLevels;
+  const waveletInfo = {haar: [2, 1], db2: [4, 2], db4: [8, 4]};
   function drawImage() {
     drawExample();
     const J = state.imgLevels, kind = state.imgWavelet, img = imageSource(state.imgSource), n = img.length;
     const stepSlider = document.querySelector('[data-value="imgStep"]');
+    // A new J jumps the step view to the full J-level decomposition, so the
+    // slider visibly changes the mosaic and not only the compression cards.
+    if (lastLevels !== undefined && lastLevels !== J) state.imgStep = 2 * J;
+    lastLevels = J;
     if (state.imgStep > 2 * J) state.imgStep = 2 * J;
     if (stepSlider) { stepSlider.max = 2 * J; stepSlider.value = state.imgStep; document.querySelector('[data-output="imgStep"]').value = state.imgStep; }
     const meta = $('img-steps').closest('.card').querySelector('.meta'); if (meta) meta.textContent = 'step ' + state.imgStep + ' / ' + 2 * J;
@@ -390,6 +397,13 @@ export function setupClinic(ui) {
     const comp = cached(['cmp', state.imgSource, kind, J, state.imgKeep].join('/'), () => D.compress2(img, kind, J, state.imgKeep / 100));
     gray($('img-recon'), comp.image, {lo: comp.lo, hi: comp.hi});
     gray($('img-error'), comp.image.map((row, r) => row.map((v, c) => v - img[r][c])), {signed: true});
+    const [taps, vm] = waveletInfo[kind];
+    $('imgWaveletNote').textContent = tr(taps + ' filter taps, ' + vm + ' vanishing moment' + (vm > 1 ? 's' : '') + '. Wavelet and J drive every 256 × 256 card below (J sets the last step and the compression depth); the 8 × 8 example is always Haar.',
+      'Коэффициентов фильтра: ' + taps + ', нулевых моментов: ' + vm + '. Вейвлет и J влияют на все карточки 256 × 256 ниже (J — последний шаг и глубина сжатия); пример 8 × 8 всегда считается Хааром.');
+    $('imgCompare').textContent = tr('Same image, J and share: ', 'То же изображение, J и доля: ') + ['haar', 'db2', 'db4'].map(k => {
+      const c = cached(['cmp', state.imgSource, k, J, state.imgKeep].join('/'), () => D.compress2(img, k, J, state.imgKeep / 100));
+      return (k === kind ? '▸ ' : '') + {haar: 'Haar', db2: 'D4', db4: 'db4'}[k] + ' ' + f1(c.psnr) + ' ' + tr('dB', 'дБ');
+    }).join(' · ');
     $('imgPsnr').textContent = 'PSNR = ' + f1(comp.psnr) + ' dB · ' + tr('stored', 'хранится') + ' ' + comp.kept + ' / ' + comp.total + ' ' + tr('numbers', 'чисел') + ' (' + pct(comp.kept / comp.total) + ')';
   }
 
@@ -398,7 +412,7 @@ export function setupClinic(ui) {
   function medicalView() {
     const head = '<section class="card source"><h2>' + tr('Simulated CT slice', 'Смоделированный срез КТ') + '</h2>' + buttons('medLesion', Object.entries(lesionNames())) +
       '<span class="metrics">256 × 256 · ' + tr('3 levels', '3 уровня') + '</span><div class="controls">' +
-      slider('medNoise', tr('Scanner noise σ', 'Шум томографа σ'), 0, 0.12, 0.01) + group(tr('Wavelet', 'Вейвлет'), buttons('medWavelet', [['haar', 'Haar'], ['db2', 'D4'], ['db4', 'db4']])) +
+      slider('medNoise', tr('Scanner noise σ', 'Шум томографа σ'), 0, 0.12, 0.01) + group(tr('Wavelet', 'Вейвлет'), buttons('medWavelet', [['haar', 'Haar'], ['db2', 'D4 · db2'], ['db4', 'db4 · D8']])) +
       slider('medT', tr('Threshold × BayesShrink', 'Порог × BayesShrink'), 0, 3, 0.1) + '</div></section>';
     const why = '<section class="card"><div class="cardhead">' + icon('theory') + '<h2>' + tr('Why wavelets for traumatic brain injury?', 'Зачем вейвлеты при черепно-мозговой травме?') + '</h2></div><ul class="flow-links">' +
       '<li>' + tr('<b>Different lesions live at different scales.</b> An epidural hematoma is a large lens of fresh blood (bright on CT) — a change of mean density, visible in the approximation LL. A contusion is a patch of edema (darker) peppered with petechial bleeds — a texture change, visible in mid-level details. Microbleeds of diffuse axonal injury are 1–3 pixels wide — fine-scale details only.', '<b>Разные повреждения — на разных масштабах.</b> Эпидуральная гематома — крупная линза свежей крови (яркая на КТ) — меняет среднюю плотность и видна в аппроксимации LL. Контузия — участок отёка (темнее) с точечными кровоизлияниями — изменение текстуры, видное в деталях средних уровней. Микрокровоизлияния при диффузном аксональном повреждении шириной 1–3 пикселя — только мелкие детали.') + '</li>' +
