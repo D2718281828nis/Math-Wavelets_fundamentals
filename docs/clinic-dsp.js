@@ -355,9 +355,12 @@ export function compress2(img, kind, levels, keep) {
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (r >= s || c >= s) mags.push(Math.abs(C[r][c]));
   mags.sort((a, b) => b - a);
   const count = Math.max(0, Math.round(keep * mags.length)), T = count ? mags[count - 1] : Infinity;
-  let kept = 0;
+  // Everything above T is kept; coefficients tied at T fill the rest of the
+  // budget. (Scanning ties first would spend the budget before larger ones.)
+  let ties = count - mags.filter(v => v > T).length, kept = 0;
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (r >= s || c >= s) {
-    if (Math.abs(C[r][c]) >= T && kept < count) kept++; else C[r][c] = 0;
+    const v = Math.abs(C[r][c]);
+    if (v > T || (v === T && ties-- > 0)) kept++; else C[r][c] = 0;
   }
   const out = idwt2(C, kind, levels);
   let lo = Infinity, hi = -Infinity;
@@ -365,7 +368,7 @@ export function compress2(img, kind, levels, keep) {
   let mse = 0;
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) mse += (out[r][c] - img[r][c]) ** 2;
   mse /= n * n;
-  return {image: out, kept: kept + s * s, total: n * n, psnr: 10 * Math.log10((hi - lo) ** 2 / Math.max(mse, 1e-15))};
+  return {image: out, lo, hi, kept: kept + s * s, total: n * n, psnr: 10 * Math.log10((hi - lo) ** 2 / Math.max(mse, 1e-15))};
 }
 
 // ---------------------------------------------------------------------------

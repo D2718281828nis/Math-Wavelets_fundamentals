@@ -388,7 +388,7 @@ export function setupClinic(ui) {
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const e = cur.matrix[r][c] ** 2; total += e; if (r < a.y + a.h && c < a.x + a.w) low += e; }
     $('imgEnergy').textContent = tr('Energy in the approximation', 'Энергия в аппроксимации') + ' ' + (a.name === 'x' ? '' : a.name + ' ') + '= ' + pct(low / total) + ' · ' + tr('area', 'площадь') + ' ' + pct(a.w * a.h / (n * n)) + ' · ' + tr('energy is preserved (orthonormal)', 'энергия сохраняется (ортонормированность)');
     const comp = cached(['cmp', state.imgSource, kind, J, state.imgKeep].join('/'), () => D.compress2(img, kind, J, state.imgKeep / 100));
-    gray($('img-recon'), comp.image, {lo: Math.min(...img.flat()), hi: Math.max(...img.flat())});
+    gray($('img-recon'), comp.image, {lo: comp.lo, hi: comp.hi});
     gray($('img-error'), comp.image.map((row, r) => row.map((v, c) => v - img[r][c])), {signed: true});
     $('imgPsnr').textContent = 'PSNR = ' + f1(comp.psnr) + ' dB · ' + tr('stored', 'хранится') + ' ' + comp.kept + ' / ' + comp.total + ' ' + tr('numbers', 'чисел') + ' (' + pct(comp.kept / comp.total) + ')';
   }
